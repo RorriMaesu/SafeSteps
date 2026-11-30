@@ -182,7 +182,8 @@ final class Family {
                     String kind=event.getString("kind");
                     if(seq<=ack || !kind.matches("START|STOP|NEAR|OUTSIDE|INSIDE|SOS|PRACTICE")) continue;
                     long eventTime=Math.min(now,event.getLong("time"));
-                    JSONObject entry=json("kind",kind,"seq",seq,"time",eventTime,"received",now,"walk",event.optString("walk"));
+                    JSONObject entry=json("kind",kind,"seq",seq,"time",eventTime,"received",now);
+                    if(event.has("walk"))entry.put("walk",event.optString("walk"));
                     history.put(entry);
                     if(kind.equals("SOS") || kind.equals("PRACTICE"))requests.put(entry);
                     ack=seq;

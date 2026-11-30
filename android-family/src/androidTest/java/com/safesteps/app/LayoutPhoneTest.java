@@ -87,6 +87,9 @@ final class LayoutPhoneTest {
                 double[] initial=map.viewport();map.fit();double[] fitted=map.viewport();
                 PhoneSmoke.check(initial!=null && Math.abs(initial[2]-fitted[2])<.001,"initial map crops the boundary");
             });
+            f.prefs.edit().putString("requests",new JSONArray().put(Family.json("kind","SOS","seq",8,"time",now-18000)).toString()).commit();
+            Thread.sleep(1800);visible("Your child asked for help");tap("I saw this");
+            PhoneSmoke.check(f.num("seenSOS")==8 && Family.array(f.str("requests")).length()==0,"parent sees and acknowledges the pinned SOS");
             tap("History");shot("history");tap("Settings");shot("settings");tap("Boundary");visible("Save boundary");
             test.runOnMainSync(()->PhoneSmoke.check(((WalkMap)require("Walking boundary map. Tap to add corners.")).positioned(),"saved editor opens on its boundary"));
             shot("boundary");

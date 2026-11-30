@@ -27,7 +27,7 @@ public final class MainActivity extends Activity {
     private LinearLayout page,root,dock,connectionStrip,latestAlert;
     private LinearLayout contacts;
     private TextView status,detail,connection,delivery,alertSummary;
-    private TextView boundaryState,practiceState;
+    private TextView boundaryState,practiceState,requestTitle,requestTime;
     private LinearLayout requestCard;
     private Button seenButton,practiceButton,urgentCall;
     private String requestKind="";
@@ -232,7 +232,7 @@ public final class MainActivity extends Activity {
         LinearLayout r=horizontal();pad(r,4,2,2);panel.addView(r,-1,-2);
         mapControl(r,R.drawable.ic_boundary,"Fit area","Fit walking boundary",()->{if(f.fence().isEmpty())message("The parent can draw a walking area in Boundary.");else map.fit();});
         View divider=new View(this);divider.setBackgroundColor(LINE);r.addView(divider,dp(1),dp(22));
-        mapControl(r,R.drawable.ic_position,"Last position","Center last position",()->{
+        mapControl(r,R.drawable.ic_position,"Locate","Center last position",()->{
             JSONObject fix=Family.object(f.str("fix"));if(fix.has("lat"))map.center(point(fix));else message("No location has arrived yet.");});
         gap(12);connectionStrip=horizontal();pad(connectionStrip,12,8,8);connectionStrip.setBackground(bg(MIST,14));page.addView(connectionStrip,-1,-2);
         connectionStrip.addView(icon(R.drawable.ic_signal,GREEN,20));space(connectionStrip,9);connection=text(connectionStrip,"",14,INK,false);
@@ -242,10 +242,10 @@ public final class MainActivity extends Activity {
     private void parent(){
         board("parent","Family walk");
         requestCard=column();pad(requestCard,14,12,12);requestCard.setBackground(surface(0xffffeee9,16,0xffd5a398));
-        page.addView(requestCard,page.indexOfChild(((View)map.getParent())),new LinearLayout.LayoutParams(-1,-2));
-        seenButton=button(requestCard,"I saw this",RED,()->{
-            if(f.acknowledge(requestKind,requestSeq)){refresh();if(!FamilyService.running)startReceiver();}
-        });requestCard.setVisibility(View.GONE);
+        LinearLayout.LayoutParams requestSize=new LinearLayout.LayoutParams(-1,-2);requestSize.bottomMargin=dp(10);
+        page.addView(requestCard,page.indexOfChild((View)map.getParent()),requestSize);
+        requestTitle=text(requestCard,"",20,INK,true);requestTime=text(requestCard,"",14,MUTED,false);
+        requestCard.setVisibility(View.GONE);
         action=button(connectionStrip,"Start",0,()->{if(FamilyService.running)
             confirm("Pause the receiver?","The child can still hear local guidance. New locations and SOS requests reach you when the connection resumes.","Pause",()->stopService(new Intent(this,FamilyService.class)));
             else startReceiver();});
@@ -377,13 +377,14 @@ public final class MainActivity extends Activity {
             if(!f.str("checks").isEmpty() && Family.array(f.str("checks")).length()>0 && f.num("peerVersion")==0)boundaryState.append("\nUpdate the child app for check reminders.");
         }
         String headline;
-        if(unanswered)headline=waiting?"SOS waiting to send":"SOS received on parent phone";
+        if(unanswered)headline=waiting?(f.flag("pairingLost")?"SOS could not be delivered":"SOS waiting to send"):"SOS received on parent phone";
         else if(parent && f.str("key").isEmpty())headline="Ready to pair";
         else if(parent && !FamilyService.running)headline="Receiver paused";
         else if(parent && active && !linked)headline="Walk connection lost";
         else if(child && f.fence().isEmpty())headline="Waiting for a walking area";
         else if(child && !getSystemService(LocationManager.class).isProviderEnabled(LocationManager.GPS_PROVIDER))headline="Turn on location";
         else if(child && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED)headline="Allow precise location";
+        else if(child && !active && Build.VERSION.SDK_INT>=33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)headline="Allow walk notifications";
         else if(!active)headline=parent?"No active walk":"Walk guidance available";
         else if(f.fence().isEmpty())headline="Waiting for a boundary";
         else if(!current || f.str("zone").equals("WAITING") || f.str("zone").isEmpty())headline="Waiting for reliable GPS";
@@ -424,8 +425,18 @@ public final class MainActivity extends Activity {
             JSONArray requests=Family.array(f.str("requests"));JSONObject first=null;
             for(int i=0;i<requests.length();i++){JSONObject e=requests.optJSONObject(i);if(first==null)first=e;if("SOS".equals(e.optString("kind"))){first=e;break;}}
             requestCard.setVisibility(first==null?View.GONE:View.VISIBLE);
-            if(first!=null){requestKind=first.optString("kind");requestSeq=first.optLong("seq");
-                seenButton.setText(("SOS".equals(requestKind)?"SOS · Help requested":"Practice alert")+" · "+age(first.optLong("time"),now)+"\nI saw this");}
+            if(first!=null){
+                final String kind=first.optString("kind");final long seq=first.optLong("seq");
+                requestTitle.setText("SOS".equals(kind)?"Your child asked for help":"Practice alert");
+                requestTime.setText("Requested "+when(first.optLong("time")));
+                if(seq!=requestSeq || !kind.equals(requestKind)){
+                    if(seenButton!=null)requestCard.removeView(seenButton);
+                    requestKind=kind;requestSeq=seq;
+                    seenButton=button(requestCard,"I saw this","SOS".equals(kind)?RED:GREEN,()->{
+                        if(f.acknowledge(kind,seq)){refresh();if(!FamilyService.running)startReceiver();}
+                    });
+                }
+            }
         }
         if(parent && latestAlert!=null && !lastHistory.equals(f.str("history"))){
             lastHistory=f.str("history");latestAlert.setVisibility(View.GONE);JSONArray entries=Family.array(lastHistory);
@@ -486,7 +497,7 @@ public final class MainActivity extends Activity {
             f.saveFence(map.vertices(),map.checks());parent();
         });
         map.onChange=()->{int n=map.vertices().size();boolean valid=Boundary.valid(map.vertices());
-            count.setText(n<3?"Add "+(3-n)+" more "+(n==2?"corner":"corners"):valid?n+" corners":"Check area and crossing edges");
+            count.setText(n<3?"Add "+(3-n)+" more "+(n==2?"corner":"corners"):valid?n+" corners":"Use 100 m² or more with no crossing edges");
             undo.setEnabled(n>0);saveButton.setEnabled(valid);saveButton.setAlpha(valid?1f:.55f);
         };map.onChange.run();parentNav();
         if(!map.positioned() && f.fence().isEmpty() && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED)locate();
