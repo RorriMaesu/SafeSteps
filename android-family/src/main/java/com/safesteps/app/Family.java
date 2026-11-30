@@ -83,6 +83,9 @@ final class Family {
         }
     }
     void apply(JSONObject response) throws JSONException {
+        apply(response,System.currentTimeMillis());
+    }
+    void apply(JSONObject response,long parentContact) throws JSONException {
         synchronized (LOCK) {
             JSONArray keep=new JSONArray(), pending=array(str("pending"));
             long ack=response.getLong("ack");
@@ -93,7 +96,7 @@ final class Family {
                 else if(event.getString("kind").equals("SOS")) deliveredSOS=true;
             }
             boolean changed=num("revision")!=response.getLong("revision");
-            SharedPreferences.Editor e=prefs.edit().putString("pending",keep.toString()).putLong("contact",System.currentTimeMillis())
+            SharedPreferences.Editor e=prefs.edit().putString("pending",keep.toString()).putLong("contact",parentContact)
                     .putBoolean("muted",response.getBoolean("muted")).putString("callback",response.optString("callback"))
                     .putString("fence",response.getJSONArray("fence").toString())
                     .putLong("revision",response.getLong("revision")).putString("error","");
@@ -103,6 +106,9 @@ final class Family {
         }
     }
     JSONObject receive(JSONObject msg, List<String> notices) throws JSONException {
+        return receive(msg,notices,System.currentTimeMillis());
+    }
+    JSONObject receive(JSONObject msg, List<String> notices,long contactTime) throws JSONException {
         synchronized (LOCK) {
             long now=System.currentTimeMillis();
             String supplied=msg.optString("key");
@@ -132,7 +138,7 @@ final class Family {
                 if(!zone.matches("INSIDE|OUTSIDE|NEAR") || msg.optLong("revision",-1)!=num("revision")) zone="WAITING";
                 prefs.edit().putLong("ack",ack).putString("history",history.toString())
                         .putString("fix",msg.getJSONObject("fix").toString()).putString("zone",zone)
-                        .putBoolean("remoteActive",msg.getBoolean("active")).putLong("contact",now)
+                        .putBoolean("remoteActive",msg.getBoolean("active")).putLong("contact",Math.min(now,contactTime))
                         .putBoolean("offlineAlert",false).commit();
             }
             return json("ack",ack,"fence",array(str("fence")),"revision",num("revision"),"muted",flag("muted"),"callback",str("callback"));

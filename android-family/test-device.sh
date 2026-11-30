@@ -10,3 +10,10 @@ result=$(adb shell am instrument -w com.safesteps.app.test/com.safesteps.app.Pho
 echo "$result"
 if ! grep -q SAFESTEPS_OK <<< "$result"; then adb logcat -d -s SafeStepsTest AndroidRuntime Conscrypt; fi
 grep -q SAFESTEPS_OK <<< "$result"
+if [[ "${LIVE_FIREBASE:-false}" == "true" ]] || { [[ "${TRUSTED_REVIEW:-false}" == "true" ]] && git log -1 --format=%B HEAD^2 | grep -Fq '[test Firebase]'; }; then
+  adb shell svc data enable
+  adb shell svc wifi disable
+  cloud=$(adb shell am instrument -w -e liveCloud true com.safesteps.app.test/com.safesteps.app.PhoneSmoke)
+  echo "$cloud"
+  grep -q SAFESTEPS_LTE_OK <<< "$cloud"
+fi

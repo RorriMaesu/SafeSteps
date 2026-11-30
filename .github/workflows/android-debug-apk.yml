@@ -1,6 +1,11 @@
 name: Android family APK
 on:
   workflow_dispatch:
+    inputs:
+      live_firebase:
+        description: Run the cellular integration check against SafeSteps Firebase with disposable identities
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths: ['android-family/**', '.github/workflows/android-debug-apk.yml']
@@ -14,6 +19,8 @@ jobs:
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -33,6 +40,9 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
+        env:
+          LIVE_FIREBASE: ${{ inputs.live_firebase || 'false' }}
+          TRUSTED_REVIEW: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
         with:
           api-level: 35
           arch: x86_64

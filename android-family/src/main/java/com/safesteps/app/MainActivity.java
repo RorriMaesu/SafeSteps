@@ -87,13 +87,13 @@ public final class MainActivity extends Activity {
         layout("welcome");title("SafeSteps","Set up this phone");
         LinearLayout c=card();text(c,"Who carries this phone?",22,INK,true);
         text(c,"The parent draws the walking area. The child can see the boundary, hear guidance and ask for help.",16,MUTED,false);gap(14);
-        button(page,"Parent phone",GREEN,()->confirm("Set up a family receiver?","As the parent or guardian, you control this boundary. During a walk, the paired phone sends its location and alerts directly to this device. Map tiles come from OpenStreetMap.","Set up",()->{
-            f.prefs.edit().putString("role","parent").commit();parent();startReceiver();}));
+        button(page,"Parent phone",GREEN,()->confirm("Set up a family receiver?","During a walk, the child phone uses its GPS and shares its latest position and alerts with you over mobile data or Wi-Fi. The phones encrypt walk details before sending them through Firebase. Map tiles come from OpenStreetMap.","Set up",()->{
+            f.prefs.edit().putString("role","parent").putBoolean("cloudMode",true).commit();parent();startReceiver();}));
         button(page,"Child phone",0,this::join);
     }
     private void join(){
         layout("join");title("SafeSteps / Child phone","Join your family");
-        text(page,"Ask your parent to share a fresh invitation. Both phones need the same Wi-Fi or private Tailscale network.",16,MUTED,false);gap(10);
+        text(page,"Enter or paste the private code from the parent phone. Each phone can use its own mobile data or Wi-Fi.",16,MUTED,false);gap(10);
         invitationInput=new EditText(this);invitationInput.setHint("Paste family invitation");invitationInput.setSingleLine(false);
         invitationInput.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         invitationInput.setText(f.str("invitation"));page.addView(invitationInput);
@@ -102,7 +102,7 @@ public final class MainActivity extends Activity {
             ChildLink.pair(f,invitationInput.getText().toString().trim(),()->runOnUiThread(()->{pairing=false;if(!isDestroyed())home();}),
                     error->runOnUiThread(()->{pairing=false;if(isDestroyed())return;join();message(error);}));
         });
-        button(page,"Back",0,()->{if(!pairing)welcome();});
+        button(page,"Back",0,()->{if(!pairing){if(f.str("role").equals("child"))child();else welcome();}});
     }
     private void board(String role,String heading){
         layout(role);title("SafeSteps / "+(role.equals("parent")?"Parent phone":"Child phone"),heading);
@@ -119,7 +119,7 @@ public final class MainActivity extends Activity {
             confirm("Pause the receiver?","The child can still hear local guidance. New locations and SOS requests reach you when the connection resumes.","Pause",()->stopService(new Intent(this,FamilyService.class)));
             else startReceiver();});
         LinearLayout r=row();button(r,"Edit boundary",0,this::editor);button(r,"Family settings",0,this::settings);
-        if(f.str("key").isEmpty())button(page,"Invite child phone",GREEN,this::invite);
+        if(f.str("key").isEmpty() || !CloudWalk.enabled(f))button(page,CloudWalk.enabled(f)?"Invite child phone":"Switch to mobile data",GREEN,this::invite);
         button(page,"Walk history",0,this::history);refresh();
     }
     private void startReceiver(){notifications(()->{startForegroundService(new Intent(this,FamilyService.class));ui.postDelayed(this::refresh,500);});}
@@ -195,6 +195,7 @@ public final class MainActivity extends Activity {
         detail.setText(fix.has("lat")?"Last position "+when(time)+" • ±"+Math.round(fix.optDouble("accuracy"))+" m":"No position reported yet.");
         String line=parent?(FamilyService.running?"Receiver on":"Receiver paused"):(linked && f.str("error").isEmpty()?"Parent connected":"Waiting for parent connection");
         if(parent && !f.str("hostError").isEmpty())line=f.str("hostError");
+        if(child && CloudWalk.enabled(f) && !f.str("error").isEmpty())line=f.str("error");
         if(!parent || !f.str("key").isEmpty())line+="\nLast contact "+when(contact);
         if(child){
             if(contacts!=null)contacts.setVisibility(f.str("callback").isEmpty()?View.GONE:View.VISIBLE);
@@ -265,23 +266,58 @@ public final class MainActivity extends Activity {
         locationTimeout=()->{cancelLocation();if(screen.equals("editor"))message("No GPS fix yet. Try outdoors or enter coordinates.");};ui.postDelayed(locationTimeout,25000);
     }
     private void invite(){
-        if(!FamilyService.running){message("Start the parent receiver before creating an invitation.");return;}
-        EditText host=new EditText(this);host.setSingleLine();host.setHint("Parent phone IPv4 address");
-        host.setText(f.str("preferredHost").isEmpty()?Link.localHost():f.str("preferredHost"));
-        new AlertDialog.Builder(this).setTitle("Invite child phone").setMessage("For cellular walks, use this phone’s Tailscale IPv4 address. A Wi-Fi address works only on that local network.").setView(host)
-                .setNegativeButton("Cancel",null).setPositiveButton("Create invite",(d,w)->{
-                    try{String h=host.getText().toString().trim();String code=Link.invite(f,h);f.prefs.edit().putString("preferredHost",h).apply();
-                        new AlertDialog.Builder(this).setTitle("Private invitation").setMessage("Share this with the child phone. It can be used once within 10 minutes.")
-                                .setNegativeButton("Close",null).setPositiveButton("Share invitation",(a,b)->{
-                                    Intent send=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,code);startActivity(Intent.createChooser(send,"Send to child phone"));
-                                }).show();
-                    }catch(Exception e){message(e.getMessage());}
-                }).show();
+        if(!CloudWalk.enabled(f) && !f.str("key").isEmpty()){
+            confirm("Switch this family to mobile data?","Your saved boundary stays here. Have the child phone join with the new code before the next walk.","Create code",this::makeCloudInvite);
+        }else makeCloudInvite();
+    }
+    private void makeCloudInvite(){
+        if(pairing)return;pairing=true;
+        Toast.makeText(this,"Preparing a private invitation…",Toast.LENGTH_SHORT).show();
+        ChildLink.network.execute(()->{
+            try{
+                String code=CloudWalk.invite(f);
+                runOnUiThread(()->{pairing=false;if(isDestroyed())return;
+                    parent();
+                    new AlertDialog.Builder(this).setTitle("Child phone invitation")
+                        .setMessage(code+"\n\nEnter this code on the child phone or share it privately. It accepts one child and expires in 10 minutes.")
+                        .setNegativeButton("Done",null).setPositiveButton("Share code",(d,w)->{
+                            Intent send=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,code);
+                            startActivity(Intent.createChooser(send,"Send to child phone"));
+                        }).show();
+                });
+            }catch(Exception e){runOnUiThread(()->{pairing=false;if(!isDestroyed())message(cloudError(e));});}
+        });
+    }
+    private String cloudError(Exception e){
+        if(e instanceof FirebaseClient.Denied)return e.getMessage();
+        if(e instanceof java.io.IOException && "A child phone is already paired.".equals(e.getMessage()))return e.getMessage();
+        return "Could not reach Firebase. Check mobile data or Wi-Fi and try again.";
+    }
+    private void unlink(boolean reset){
+        if(pairing)return;pairing=true;
+        ChildLink.network.execute(()->{
+            try{
+                if(f.str("role").equals("parent") && (CloudWalk.enabled(f) || !f.str("draftCode").isEmpty()))CloudWalk.revoke(f);
+                else f.forgetChild();
+                if(reset){
+                    if(!f.str("fbUid").isEmpty())new FirebaseClient(f).deleteIdentity();
+                    synchronized(Family.LOCK){f.prefs.edit().clear().commit();}
+                }
+                runOnUiThread(()->{pairing=false;if(!isDestroyed())home();});
+            }catch(Exception e){runOnUiThread(()->{pairing=false;if(!isDestroyed())message("Could not revoke the cloud pairing. Reconnect and try again.");});}
+        });
     }
     private void settings(){
         boolean parent=f.str("role").equals("parent");layout("settings");title("SafeSteps / Family","Connection settings");
-        text(page,parent?(f.str("key").isEmpty()?"No child paired":"One child phone paired"):"Paired to "+f.str("host"),20,INK,true);gap(8);
-        text(page,"Home Wi-Fi works for a local trial. For walks on mobile data, connect both devices to the same Tailscale network and use the parent phone’s Tailscale IP. Start the parent receiver before leaving.",16,MUTED,false);
+        boolean cloud=CloudWalk.enabled(f);
+        text(page,parent?(f.str("key").isEmpty()?"No child paired":"One child phone paired"):(cloud?"Paired over mobile data or Wi-Fi":"Paired to "+f.str("host")),20,INK,true);gap(8);
+        text(page,cloud?"Both phones use their own internet connection. Leave the parent receiver on for alerts. Local GPS guidance continues if the child temporarily loses service.":
+                "This phone uses an older direct connection. Switch both phones to mobile data using a new invitation from the parent.",16,MUTED,false);
+        if(!cloud && !f.str("key").isEmpty())button(page,"Switch to mobile data",GREEN,()->{
+            if(parent)invite();
+            else if(WalkService.running)message("End the current walk before changing the pairing.");
+            else confirm("Pair over mobile data?","Use the new code from your parent. A successful pairing clears this phone's old queued reports. Send any pending SOS first.","Enter code",this::join);
+        });
         gap(10);
         if(parent){
             button(page,"Parent contact number",0,()->{
@@ -293,8 +329,8 @@ public final class MainActivity extends Activity {
             });
             button(page,f.flag("muted")?"Resume boundary alerts":"Mute boundary alerts",0,()->{f.prefs.edit().putBoolean("muted",!f.flag("muted")).apply();settings();});
             if(f.str("key").isEmpty())button(page,"Invite child phone",GREEN,this::invite);
-            else button(page,"Unpair child and clear history",0,()->confirm("Unpair this child?","This revokes access and clears the last position and walk history on this phone.","Unpair",()->{f.forgetChild();parent();}));
-        }else{
+            else button(page,"Unpair child and clear history",0,()->confirm("Unpair this child?","This revokes access and clears the last position and walk history on this phone.","Unpair",()->unlink(false)));
+        }else if(!cloud){
             button(page,"Change parent address",0,()->{
                 EditText input=new EditText(this);input.setSingleLine();input.setText(f.str("host"));
                 new AlertDialog.Builder(this).setTitle("Parent phone IPv4 address").setView(input).setNegativeButton("Cancel",null).setPositiveButton("Save",(d,w)->{
@@ -305,7 +341,7 @@ public final class MainActivity extends Activity {
         }
         button(page,"Reset this phone",0,()->confirm("Erase this phone’s SafeSteps data?","This removes the pairing, saved boundary, and local records. To pair again, also remove the old pairing on the other phone.","Erase",()->{
             if(WalkService.running || FamilyService.running){message("End the walk or pause the receiver first.");return;}
-            synchronized(Family.LOCK){f.prefs.edit().clear().commit();}welcome();
+            unlink(true);
         }));button(page,"Back",GREEN,this::home);
     }
     private void history(){
