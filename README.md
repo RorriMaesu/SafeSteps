@@ -2,14 +2,14 @@
 
 **[Download SafeSteps for Android (.apk)](downloads/SafeSteps-Android.apk?raw=true)**
 
-Android 8.0 or newer · Version 0.3.1. Open this page on each phone, tap the link, then open the downloaded APK to install it. Choose **Parent phone** on one device and **Child phone** on the other.
+Android 8.0 or newer · Version 0.4.0. Open this page on each phone, tap the link, then open the downloaded APK to install it. Choose **Parent phone** on one device and **Child phone** on the other.
 
 SafeSteps connects one parent phone and one child phone. The parent draws a walking boundary. On a walk, the child phone checks GPS locally, speaks up near the red line, and sends its latest position and alerts through Firebase to the parent phone. The parent can see when the last reading arrived and when the connection has gone quiet.
 
 ## Set up the two phones
 
 1. Install or update SafeSteps on both phones using the download above. Each phone needs mobile data or Wi-Fi. The phones can be on different carriers or networks.
-2. On the parent phone, choose **Parent phone**, allow notifications and leave the receiver on. In **Edit boundary**, tap **My location** or **Coordinates**, draw the corners in order, and tap **Save boundary**.
+2. On the parent phone, choose **Parent phone**, allow notifications and leave the receiver on. In **Boundary**, tap **My location** or **Coordinates**, draw the corners in order, and tap **Save boundary**.
 3. Tap **Invite child phone**. On the child phone, choose **Child phone**, enter or paste the six groups from the parent’s screen, and tap **Pair with parent**. Share the code privately. It can pair one child and is valid for ten minutes. Requesting a new code replaces the previous unused one.
 4. On the child phone, tap **Start walk** outdoors and allow precise location and notifications. The phone uses its own GPS, including with the screen locked. The receiver shows the last reported position and the time it arrived.
 

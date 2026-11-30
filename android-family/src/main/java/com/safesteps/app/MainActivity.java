@@ -6,7 +6,9 @@ import android.content.*;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.location.*;
 import android.os.*;
 import android.provider.Settings;
@@ -18,12 +20,14 @@ import java.text.DateFormat;
 import java.util.*;
 
 public final class MainActivity extends Activity {
-    private static final int INK=0xff183830, GREEN=0xff176551, PAPER=0xfff6f7f1, MUTED=0xff49615a, RED=0xffa53936;
+    private static final int INK=0xff142f27, GREEN=0xff185641, PAPER=0xfff7f7f1, MUTED=0xff52655b, RED=0xffa93632;
+    private static final int FOREST=0xff153e32, LIME=0xffe0efaa, LINE=0xffd8dfd4, MIST=0xffedf2e7, WHITE=0xffffffff;
     private final Handler ui=new Handler(Looper.getMainLooper());
     private Family f;
-    private LinearLayout page;
+    private LinearLayout page,root,dock;
     private LinearLayout contacts;
-    private TextView status,detail,connection;
+    private TextView status,detail,connection,delivery;
+    private ImageView stateIcon;
     private Button action;
     private WalkMap map;
     private EditText invitationInput;
@@ -38,43 +42,115 @@ public final class MainActivity extends Activity {
     };
     public void onCreate(Bundle state){
         super.onCreate(state);f=new Family(this);
-        if(Build.VERSION.SDK_INT>=26){getWindow().setNavigationBarColor(PAPER);getWindow().setStatusBarColor(PAPER);
-            getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);}
-        home();
+        getWindow().setStatusBarColor(android.graphics.Color.TRANSPARENT);getWindow().setNavigationBarColor(PAPER);
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE|View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN|
+                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        if(state!=null && state.containsKey("draftCorners") && "parent".equals(f.str("role")))editor(state);
+        else home();
+    }
+    @Override protected void onSaveInstanceState(Bundle state){
+        super.onSaveInstanceState(state);
+        if("editor".equals(screen) && map!=null){
+            state.putString("draftCorners",Family.coordinates(map.vertices()).toString());
+            state.putDoubleArray("viewport",map.viewport());
+        }
     }
     protected void onResume(){super.onResume();visible=true;ui.removeCallbacks(update);ui.post(update);}
     protected void onPause(){visible=false;ui.removeCallbacks(update);super.onPause();}
     protected void onDestroy(){cancelLocation();super.onDestroy();}
     private int dp(float x){return Math.round(x*getResources().getDisplayMetrics().density);}
     private GradientDrawable bg(int color,int radius){GradientDrawable s=new GradientDrawable();s.setColor(color);s.setCornerRadius(dp(radius));return s;}
+    private GradientDrawable surface(int color,int radius,int stroke){
+        GradientDrawable shape=bg(color,radius);if(stroke!=0)shape.setStroke(dp(1),stroke);return shape;
+    }
+    private RippleDrawable press(int color,int radius,int stroke){
+        return new RippleDrawable(ColorStateList.valueOf(color==GREEN || color==RED?0x40ffffff:0x18104030),surface(color,radius,stroke),null);
+    }
+    private LinearLayout column(){LinearLayout v=new LinearLayout(this);v.setOrientation(LinearLayout.VERTICAL);return v;}
+    private LinearLayout horizontal(){LinearLayout v=new LinearLayout(this);v.setGravity(Gravity.CENTER_VERTICAL);return v;}
+    private boolean compact(){return getResources().getConfiguration().screenWidthDp<345 || getResources().getConfiguration().fontScale>1.3f;}
+    private int bodyWidth(){return getResources().getConfiguration().screenWidthDp>640?dp(620):-1;}
+    private void pad(View v,int h,int top,int bottom){v.setPadding(dp(h),dp(top),dp(h),dp(bottom));}
+    private ImageView icon(int res,int tone,int size){
+        ImageView v=new ImageView(this);v.setImageResource(res);v.setColorFilter(tone);v.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        v.setLayoutParams(new LinearLayout.LayoutParams(dp(size),dp(size)));v.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);return v;
+    }
+    private void space(LinearLayout group,int size){
+        Space s=new Space(this);boolean vertical=group.getOrientation()==LinearLayout.VERTICAL;
+        group.addView(s,vertical?1:dp(size),vertical?dp(size):1);
+    }
     private void layout(String name){
-        cancelLocation();screen=name;map=null;contacts=null;status=detail=connection=null;action=null;lastShape="";
-        ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setBackgroundColor(PAPER);
-        scroll.setOnApplyWindowInsetsListener((v,insets)->{
+        cancelLocation();screen=name;map=null;contacts=null;status=detail=connection=delivery=null;action=null;stateIcon=null;lastShape="";
+        root=column();root.setGravity(Gravity.CENTER_HORIZONTAL);root.setBackgroundColor(PAPER);
+        root.setOnApplyWindowInsetsListener((v,insets)->{
             v.setPadding(insets.getSystemWindowInsetLeft(),insets.getSystemWindowInsetTop(),insets.getSystemWindowInsetRight(),insets.getSystemWindowInsetBottom());return insets;
         });
-        page=new LinearLayout(this);page.setOrientation(LinearLayout.VERTICAL);page.setPadding(dp(18),dp(16),dp(18),dp(24));
-        scroll.addView(page);setContentView(scroll);
+        ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setVerticalScrollBarEnabled(false);
+        root.addView(scroll,new LinearLayout.LayoutParams(bodyWidth(),0,1));
+        page=column();pad(page,20,14,20);scroll.addView(page);
+        dock=column();dock.setVisibility(View.GONE);root.addView(dock,bodyWidth(),-2);
+        setContentView(root);root.requestApplyInsets();
+        LinearLayout bar=horizontal();page.addView(bar,-1,-2);
+        ImageView mark=icon(R.drawable.brand_route,LIME,34);mark.setBackground(bg(FOREST,11));mark.setPadding(dp(7),dp(7),dp(7),dp(7));bar.addView(mark);
+        space(bar,8);TextView brand=text(bar,"SafeSteps",21,INK,true);brand.setLetterSpacing(-.045f);
+        bar.addView(new Space(this),new LinearLayout.LayoutParams(0,1,1));
+        String role=f.str("role");
+        if(!role.isEmpty() || "join".equals(name)){
+            TextView label=text(bar,"parent".equals(role)?"Parent phone":"Child phone",12,GREEN,true);label.setBackground(bg(MIST,20));pad(label,12,6,6);
+        }
+        gap(18);
     }
     private TextView text(LinearLayout group,String value,int size,int color,boolean bold){
         TextView v=new TextView(this);v.setText(value);v.setTextColor(color);v.setTextSize(size);v.setIncludeFontPadding(true);
-        v.setTypeface(Typeface.create("sans-serif",bold?Typeface.BOLD:Typeface.NORMAL));group.addView(v);return v;
+        v.setTypeface(Typeface.create(bold?"sans-serif-medium":"sans-serif",Typeface.NORMAL));v.setIncludeFontPadding(false);
+        v.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_SIMPLE);group.addView(v);return v;
     }
     private void gap(int size){Space s=new Space(this);page.addView(s,1,dp(size));}
-    private void title(String label,String heading){
-        text(page,label,14,GREEN,true);gap(4);text(page,heading,32,INK,true);gap(12);
+    private TextView heading(LinearLayout group,String value,int size,int tone){
+        TextView t=text(group,value,size,tone,false);t.setTypeface(Typeface.create("serif",Typeface.NORMAL));t.setLetterSpacing(-.04f);
+        if(Build.VERSION.SDK_INT>=28)t.setAccessibilityHeading(true);return t;
+    }
+    private void title(String value){
+        heading(page,value,36,INK);gap(16);
     }
     private LinearLayout card(){
-        LinearLayout v=new LinearLayout(this);v.setOrientation(LinearLayout.VERTICAL);v.setPadding(dp(16),dp(13),dp(16),dp(13));v.setBackground(bg(-1,16));page.addView(v);return v;
+        LinearLayout v=column();pad(v,16,14,14);v.setBackground(surface(WHITE,18,LINE));page.addView(v);return v;
     }
-    private LinearLayout row(){LinearLayout r=new LinearLayout(this);r.setOrientation(LinearLayout.HORIZONTAL);page.addView(r);return r;}
+    private LinearLayout row(){LinearLayout r=compact()?column():horizontal();page.addView(r);return r;}
     private Button button(LinearLayout group,String label,int color,Runnable tap){
         Button b=new Button(this);boolean light=color==0;b.setAllCaps(false);b.setText(label);b.setTextSize(16);
-        b.setTextColor(light?GREEN:-1);b.setBackgroundTintList(null);b.setBackground(bg(light?0xffe3eee6:color,12));
+        b.setTextColor(light?INK:WHITE);b.setBackgroundTintList(null);b.setBackground(press(light?WHITE:color,14,light?LINE:0));
+        b.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));b.setStateListAnimator(null);b.setLetterSpacing(0);
         b.setPadding(dp(10),dp(8),dp(10),dp(8));b.setMinHeight(dp(48));b.setMinimumHeight(dp(48));b.setMinWidth(0);
-        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(group.getOrientation()==LinearLayout.HORIZONTAL?0:-1,-2,
-                group.getOrientation()==LinearLayout.HORIZONTAL?1:0);p.setMargins(dp(2),dp(3),dp(2),dp(3));group.addView(b,p);
+        boolean across=group.getOrientation()==LinearLayout.HORIZONTAL;
+        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(across?0:-1,-2,across?1:0);
+        p.setMargins(across && group.getChildCount()>0?dp(8):0,dp(3),0,dp(3));group.addView(b,p);
         b.setOnClickListener(v->tap.run());return b;
+    }
+    private void symbol(Button button,int res,int color){
+        Drawable d=getDrawable(res).mutate();d.setTint(color);d.setBounds(0,0,dp(18),dp(18));button.setCompoundDrawables(d,null,null,null);button.setCompoundDrawablePadding(dp(4));button.setPadding(dp(12),dp(7),dp(12),dp(7));
+    }
+    private void section(String name){gap(16);text(page,name,19,INK,true);gap(7);}
+    private void item(LinearLayout group,int glyph,String name,String description,Runnable tap){
+        LinearLayout line=horizontal();pad(line,12,11,11);line.setMinimumHeight(dp(56));line.setBackground(press(WHITE,14,0));group.addView(line,-1,-2);
+        ImageView badge=icon(glyph,GREEN,36);badge.setPadding(dp(8),dp(8),dp(8),dp(8));badge.setBackground(bg(MIST,12));line.addView(badge);space(line,12);
+        LinearLayout words=column();line.addView(words,new LinearLayout.LayoutParams(0,-2,1));text(words,name,17,INK,true);
+        if(description!=null){space(words,3);text(words,description,14,MUTED,false);}
+        space(line,6);line.addView(icon(R.drawable.ic_arrow,MUTED,16));line.setOnClickListener(v->tap.run());line.setFocusable(true);
+    }
+    private void rule(LinearLayout group){View line=new View(this);line.setBackgroundColor(LINE);group.addView(line,-1,dp(1));}
+    private LinearLayout list(){LinearLayout v=column();pad(v,2,2,2);v.setBackground(surface(WHITE,18,LINE));page.addView(v);return v;}
+    private void parentNav(){
+        dock.setVisibility(View.VISIBLE);dock.setBackgroundColor(PAPER);rule(dock);LinearLayout tabs=horizontal();pad(tabs,6,3,3);dock.addView(tabs,-1,-2);
+        tab(tabs,"parent","Walk",R.drawable.ic_map,this::parent);tab(tabs,"editor","Boundary",R.drawable.ic_boundary,this::editor);
+        tab(tabs,"history","History",R.drawable.ic_activity,this::history);tab(tabs,"settings","Settings",R.drawable.ic_settings,this::settings);
+    }
+    private void tab(LinearLayout tabs,String id,String label,int res,Runnable open){
+        boolean selected=screen.equals(id);LinearLayout t=column();t.setGravity(Gravity.CENTER);pad(t,1,5,5);t.setMinimumHeight(dp(54));
+        t.setBackground(press(selected?MIST:PAPER,14,0));tabs.addView(t,new LinearLayout.LayoutParams(0,-2,1));t.addView(icon(res,selected?GREEN:MUTED,20));
+        space(t,3);text(t,label,12,selected?GREEN:MUTED,selected);t.setContentDescription(label);t.setSelected(selected);t.setFocusable(true);
+        t.setOnClickListener(v->{if(selected)return;if("editor".equals(screen) && !Family.coordinates(map.vertices()).toString().equals(f.str("fence")) && !(map.vertices().isEmpty() && f.fence().isEmpty()))
+            confirm("Leave the editor?","Your unsaved corners will be lost.","Leave",open);else open.run();});
     }
     private void message(String text){new AlertDialog.Builder(this).setMessage(text).setPositiveButton("OK",null).show();}
     private void confirm(String heading,String body,String yes,Runnable task){
@@ -84,62 +160,86 @@ public final class MainActivity extends Activity {
         switch(f.str("role")){case "parent": parent();break;case "child": child();break;default:welcome();}
     }
     private void welcome(){
-        layout("welcome");title("SafeSteps","Set up this phone");
-        LinearLayout c=card();text(c,"Who carries this phone?",22,INK,true);
-        text(c,"The parent draws the walking area. The child can see the boundary, hear guidance and ask for help.",16,MUTED,false);gap(14);
-        button(page,"Parent phone",GREEN,()->confirm("Set up a family receiver?","During a walk, the child phone uses its GPS and shares its latest position and alerts with you over mobile data or Wi-Fi. The phones encrypt walk details before sending them through Firebase. Map tiles come from OpenStreetMap.","Set up",()->{
+        layout("welcome");
+        LinearLayout hero=column();hero.setBackground(bg(FOREST,24));hero.setClipToOutline(true);page.addView(hero,-1,-2);
+        ImageView landscape=new ImageView(this);landscape.setImageResource(R.drawable.family_trail);landscape.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        landscape.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        hero.addView(landscape,-1,dp(Math.min(220,Math.max(134,(getResources().getConfiguration().screenWidthDp-40)*.47f))));
+        LinearLayout intro=column();pad(intro,22,19,22);hero.addView(intro);
+        TextView eyebrow=text(intro,"FAMILY SETUP",11,LIME,true);eyebrow.setLetterSpacing(.13f);space(intro,6);
+        heading(intro,"Who carries this phone?",32,WHITE);
+        gap(16);LinearLayout choices=list();
+        item(choices,R.drawable.ic_family,"Parent phone","Set the boundary and receive walk alerts.",()->confirm("Set up a family receiver?","During a walk, the child phone uses its GPS and shares its latest position and alerts with you over mobile data or Wi-Fi. The phones encrypt walk details before sending them through Firebase. Map tiles come from OpenStreetMap.","Set up",()->{
             f.prefs.edit().putString("role","parent").putBoolean("cloudMode",true).commit();parent();startReceiver();}));
-        button(page,"Child phone",0,this::join);
+        rule(choices);item(choices,R.drawable.ic_walk,"Child phone","Get walking guidance and ask for help.",this::join);
     }
     private void join(){
-        layout("join");title("SafeSteps / Child phone","Join your family");
-        text(page,"Enter or paste the private code from the parent phone. Each phone can use its own mobile data or Wi-Fi.",16,MUTED,false);gap(10);
-        invitationInput=new EditText(this);invitationInput.setHint("Paste family invitation");invitationInput.setSingleLine(false);
+        layout("join");title("Join your family");
+        LinearLayout pairingCard=card();text(pairingCard,"Family invitation",19,INK,true);space(pairingCard,5);
+        text(pairingCard,"Enter the six groups from the parent phone.",16,MUTED,false);space(pairingCard,14);
+        invitationInput=new EditText(this);invitationInput.setHint("Paste invitation code");invitationInput.setSingleLine(false);
         invitationInput.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        invitationInput.setText(f.str("invitation"));page.addView(invitationInput);
-        action=button(page,"Pair with parent",GREEN,()->{
+        invitationInput.setText(f.str("invitation"));invitationInput.setTextSize(18);invitationInput.setTextColor(INK);invitationInput.setHintTextColor(MUTED);
+        invitationInput.setBackground(surface(PAPER,12,LINE));pad(invitationInput,14,14,14);pairingCard.addView(invitationInput);space(pairingCard,10);
+        action=button(pairingCard,"Pair with parent",GREEN,()->{
             if(pairing)return;pairing=true;action.setEnabled(false);action.setText("Connecting…");
             ChildLink.pair(f,invitationInput.getText().toString().trim(),()->runOnUiThread(()->{pairing=false;if(!isDestroyed())home();}),
                     error->runOnUiThread(()->{pairing=false;if(isDestroyed())return;join();message(error);}));
         });
-        button(page,"Back",0,()->{if(!pairing){if(f.str("role").equals("child"))child();else welcome();}});
+        gap(10);button(page,"Back",0,()->{if(!pairing){if(f.str("role").equals("child"))child();else welcome();}});
     }
     private void board(String role,String heading){
-        layout(role);title("SafeSteps / "+(role.equals("parent")?"Parent phone":"Child phone"),heading);
-        LinearLayout c=card();status=text(c,"Waiting for an update",21,INK,true);detail=text(c,"",15,MUTED,false);
-        gap(12);map=new WalkMap(this,f.fence(),false);page.addView(map,-1,dp(235));
+        layout(role);title(heading);
+        LinearLayout panel=column();panel.setBackground(surface(WHITE,22,LINE));panel.setClipToOutline(true);page.addView(panel,-1,-2);
+        LinearLayout state=horizontal();pad(state,16,14,14);state.setBackgroundColor(FOREST);panel.addView(state,-1,-2);
+        stateIcon=icon(R.drawable.ic_position,LIME,36);stateIcon.setPadding(dp(7),dp(7),dp(7),dp(7));stateIcon.setBackground(bg(0xff305749,12));state.addView(stateIcon);space(state,12);
+        LinearLayout info=column();state.addView(info,new LinearLayout.LayoutParams(0,-2,1));
+        status=text(info,"Waiting for an update",20,WHITE,true);space(info,4);detail=text(info,"",13,0xffd2e2d6,false);
+        map=new WalkMap(this,f.fence(),false);panel.addView(map,-1,dp(Math.min(320,Math.max(155,getResources().getConfiguration().screenHeightDp*.28f))));
         lastShape=f.str("fence");
-        LinearLayout r=row();button(r,"Boundary",0,()->map.fit());button(r,"Last position",0,()->{
-            JSONObject fix=Family.object(f.str("fix"));if(fix.has("lat"))map.center(point(fix));else message("No location has arrived yet.");});
-        gap(6);connection=text(page,"",15,MUTED,false);gap(6);
+        LinearLayout r=compact()?column():horizontal();pad(r,8,3,3);panel.addView(r,-1,-2);
+        symbol(button(r,"Fit boundary",0,()->{if(f.fence().isEmpty())message("The parent can draw a walking area in Boundary.");else map.fit();}),R.drawable.ic_boundary,GREEN);
+        symbol(button(r,"Last position",0,()->{
+            JSONObject fix=Family.object(f.str("fix"));if(fix.has("lat"))map.center(point(fix));else message("No location has arrived yet.");}),R.drawable.ic_position,GREEN);
+        gap(12);LinearLayout signal=horizontal();pad(signal,14,12,12);signal.setBackground(bg(MIST,14));page.addView(signal,-1,-2);
+        signal.addView(icon(R.drawable.ic_signal,GREEN,20));space(signal,10);connection=text(signal,"",14,INK,false);
     }
     private void parent(){
         board("parent","Family walk");
         action=button(page,"Start receiver",GREEN,()->{if(FamilyService.running)
             confirm("Pause the receiver?","The child can still hear local guidance. New locations and SOS requests reach you when the connection resumes.","Pause",()->stopService(new Intent(this,FamilyService.class)));
             else startReceiver();});
-        LinearLayout r=row();button(r,"Edit boundary",0,this::editor);button(r,"Family settings",0,this::settings);
-        if(f.str("key").isEmpty() || !CloudWalk.enabled(f))button(page,CloudWalk.enabled(f)?"Invite child phone":"Switch to mobile data",GREEN,this::invite);
-        button(page,"Walk history",0,this::history);refresh();
+        if(f.str("key").isEmpty() || !CloudWalk.enabled(f)){
+            section("Family setup");LinearLayout setup=list();
+            item(setup,R.drawable.ic_link,CloudWalk.enabled(f)?"Invite child phone":"Switch to mobile data","Get a private pairing code.",this::invite);
+            if(f.fence().isEmpty()){rule(setup);item(setup,R.drawable.ic_boundary,"Draw a boundary","Choose the area for a walk.",this::editor);}
+        }
+        parentNav();refresh();
     }
     private void startReceiver(){notifications(()->{startForegroundService(new Intent(this,FamilyService.class));ui.postDelayed(this::refresh,500);});}
     private void child(){
         board("child","My walk");
         DeliveryJob.ensure(this,f);
-        action=button(page,"Start walk",GREEN,()->{
+        dock.setVisibility(View.VISIBLE);dock.setBackgroundColor(PAPER);rule(dock);
+        delivery=text(dock,"",14,INK,true);pad(delivery,18,8,3);delivery.setVisibility(View.GONE);
+        LinearLayout walkActions=horizontal();pad(walkActions,14,6,6);dock.addView(walkActions,-1,-2);
+        action=button(walkActions,"Start walk",GREEN,()->{
             if(WalkService.running)confirm("End this walk?","Live location sharing and spoken guidance will stop.","End walk",()->{
                 stopService(new Intent(this,WalkService.class));ui.postDelayed(this::refresh,300);
             });else beginWalk();
         });
-        button(page,"SOS • Ask for help",RED,()->{
+        Button help=button(walkActions,"SOS",RED,()->{
             if(f.flag("pairingLost")){message("SOS cannot reach your parent through this pairing. Call or text your parent directly.");return;}
             confirm("Ask your parent for help?","Your paired parent phone can receive the request when both phones can connect.","Send SOS",()->{
                 if(!ChildLink.record(this,f,"SOS")){message("Could not queue this alert. Call your parent directly.");return;}
-                ChildLink.sync(f);refresh();message("SOS queued. Check the delivery status below the map. Call your parent directly if you need help now.");
+                ChildLink.sync(f);refresh();message("SOS queued. The delivery status appears above the SOS button. Call your parent directly if you need help now.");
             });
         });
-        contacts=row();button(contacts,"Call parent",0,()->contact(false));button(contacts,"Text parent",0,()->contact(true));
-        button(page,"Connection settings",0,this::settings);refresh();
+        help.setContentDescription("SOS. Ask your parent for help");symbol(help,R.drawable.ic_sos,WHITE);
+        symbol(action,R.drawable.ic_walk,WHITE);
+        contacts=row();symbol(button(contacts,"Call parent",0,()->contact(false)),R.drawable.ic_phone,GREEN);
+        symbol(button(contacts,"Text parent",0,()->contact(true)),R.drawable.ic_message,GREEN);
+        gap(10);item(list(),R.drawable.ic_settings,"Connection settings",null,this::settings);refresh();
     }
     private void contact(boolean sms){
         String phone=f.str("callback");
@@ -195,8 +295,12 @@ public final class MainActivity extends Activity {
         else if(f.fence().isEmpty())headline="Waiting for a boundary";
         else if(!current || f.str("zone").equals("WAITING") || f.str("zone").isEmpty())headline="Waiting for reliable GPS";
         else headline=Alerts.event(f.str("zone")).replace(".","");
-        status.setText(headline);status.setTextColor(headline.startsWith("Outside")||headline.contains("lost")?RED:INK);
-        detail.setText(fix.has("lat")?"Last position "+when(time)+" • ±"+Math.round(fix.optDouble("accuracy"))+" m":"No position reported yet.");
+        boolean caution=headline.startsWith("Outside") || headline.startsWith("Near") || headline.contains("lost");
+        status.setText(headline);status.setTextColor(caution?0xffffd6a6:WHITE);
+        stateIcon.setImageResource(caution?R.drawable.ic_alert:current?R.drawable.ic_position:R.drawable.ic_map);
+        stateIcon.setColorFilter(caution?0xffffd6a6:LIME);
+        double accuracy=fix.optDouble("accuracy");
+        detail.setText(fix.has("lat")?"Last fix "+when(time)+(accuracy>0?"  ·  ±"+Math.round(accuracy)+" m":"  ·  Accuracy unknown"):"No position reported yet");
         String line=parent?(FamilyService.running?"Receiver on":"Receiver paused"):(linked && f.str("error").isEmpty()?"Parent connected":"Waiting for parent connection");
         if(parent && !f.str("hostError").isEmpty())line=f.str("hostError");
         if(child && CloudWalk.enabled(f) && !f.str("error").isEmpty())line=f.str("error");
@@ -205,17 +309,21 @@ public final class MainActivity extends Activity {
             if(contacts!=null)contacts.setVisibility(f.str("callback").isEmpty()?View.GONE:View.VISIBLE);
             JSONArray q=Family.array(f.str("pending"));int sos=0;
             for(int i=0;i<q.length();i++)if("SOS".equals(q.optJSONObject(i).optString("kind")))sos++;
-            if(sos>0)line+="\n"+(f.flag("pairingLost")?"SOS undelivered. Call or text your parent.":"SOS awaiting delivery ("+sos+")");
-            else if(f.num("sosDelivered")>0)line+="\nSOS received by parent phone "+when(f.num("sosDelivered"));
+            String receipt=sos>0?(f.flag("pairingLost")?"SOS undelivered. Call or text your parent.":"SOS awaiting delivery ("+sos+")"):
+                    f.num("sosDelivered")>0?"SOS received by parent phone "+when(f.num("sosDelivered")):"";
+            delivery.setText(receipt);delivery.setTextColor(sos>0?RED:GREEN);delivery.setVisibility(receipt.isEmpty()?View.GONE:View.VISIBLE);
         }
         if(f.flag("muted"))line+="\nBoundary alerts muted by parent";
         connection.setText(line);
         if(action!=null)action.setText(parent?(FamilyService.running?"Pause receiver":"Start receiver"):(active?"End walk":"Start walk"));
     }
-    private void editor(){
-        layout("editor");title("SafeSteps / Parent phone","Walking boundary");
-        text(page,"Tap corners in order. Drag a corner to adjust it or drag the map to pan. The red line closes the walking area.",16,MUTED,false);gap(8);
-        map=new WalkMap(this,f.fence(),true);page.addView(map,-1,dp(320));
+    private void editor(){editor(null);}
+    private void editor(Bundle saved){
+        layout("editor");title("Walking boundary");
+        text(page,"Tap to add corners. Drag a corner to adjust the red boundary.",16,MUTED,false);gap(12);
+        map=new WalkMap(this,saved==null?f.fence():Family.points(Family.array(saved.getString("draftCorners","[]"))),true);
+        if(saved!=null)map.restoreViewport(saved.getDoubleArray("viewport"));
+        map.setBackground(bg(MIST,18));map.setClipToOutline(true);page.addView(map,-1,dp(Math.min(380,Math.max(200,getResources().getConfiguration().screenHeightDp*.38f))));
         LinearLayout r=row();button(r,"My location",0,()->precise(this::locate));button(r,"Coordinates",0,this::coords);
         LinearLayout z=row();button(z,"Zoom in",0,()->map.zoomBy(1));button(z,"Zoom out",0,()->map.zoomBy(-1));
         TextView count=text(page,"",15,MUTED,false);map.onChange=()->count.setText(map.vertices().size()+" corners");map.onChange.run();
@@ -239,11 +347,12 @@ public final class MainActivity extends Activity {
                 },"sidewalk-lookup").start();
             });
         });
-        button(page,"Save boundary",GREEN,()->{
+        dock.setVisibility(View.VISIBLE);LinearLayout save=column();pad(save,14,4,2);dock.addView(save,-1,-2);
+        button(save,"Save boundary",GREEN,()->{
             if(!Boundary.valid(map.vertices())){message("Use at least three distinct corners, draw them in order without crossing lines, and cover at least 100 square meters.");return;}
             f.saveFence(map.vertices());parent();
-        });button(page,"Cancel",0,this::parent);
-        if(f.fence().isEmpty() && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED)locate();
+        });parentNav();
+        if(!map.positioned() && f.fence().isEmpty() && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED)locate();
     }
     private void coords(){
         EditText t=new EditText(this);t.setHint("Latitude, longitude");t.setSingleLine();
@@ -321,10 +430,10 @@ public final class MainActivity extends Activity {
         });
     }
     private void settings(){
-        boolean parent=f.str("role").equals("parent");layout("settings");title("SafeSteps / Family","Connection settings");
+        boolean parent=f.str("role").equals("parent");layout("settings");title("Connection settings");
         boolean cloud=CloudWalk.enabled(f);
-        text(page,parent?(f.str("key").isEmpty()?"No child paired":"One child phone paired"):(f.flag("pairingLost")?"Family pairing needs attention":cloud?"Paired over mobile data or Wi-Fi":"Paired to "+f.str("host")),20,INK,true);gap(8);
-        text(page,cloud?"Both phones use their own internet connection. Leave the parent receiver on for alerts. Local GPS guidance continues if the child temporarily loses service.":
+        LinearLayout account=card();text(account,parent?(f.str("key").isEmpty()?"No child paired":"One child phone paired"):(f.flag("pairingLost")?"Family pairing needs attention":cloud?"Paired over mobile data or Wi-Fi":"Paired to "+f.str("host")),20,INK,true);space(account,6);
+        text(account,cloud?"Each phone uses its own internet connection. Keep the parent receiver on for alerts. The child’s GPS guidance also works offline.":
                 "This phone uses an older direct connection. Switch both phones to mobile data using a new invitation from the parent.",16,MUTED,false);
         if(!cloud && !f.str("key").isEmpty())button(page,"Switch to mobile data",GREEN,()->{
             if(parent)invite();
@@ -337,14 +446,16 @@ public final class MainActivity extends Activity {
         });
         gap(10);
         if(parent){
-            button(page,"Parent contact number",0,()->{
+            LinearLayout familyOptions=list();
+            item(familyOptions,R.drawable.ic_phone,"Parent contact number",f.str("callback").isEmpty()?"Add a number for calls and texts.":f.str("callback"),()->{
                 EditText phone=new EditText(this);phone.setInputType(InputType.TYPE_CLASS_PHONE);phone.setSingleLine();phone.setText(f.str("callback"));
                 new AlertDialog.Builder(this).setTitle("Call or text fallback").setMessage("The child can open the dialer or send a text to this number even when the SafeSteps receiver is unreachable.").setView(phone).setNegativeButton("Cancel",null)
                         .setPositiveButton("Save",(d,w)->{String number=phone.getText().toString().replaceAll("[ ()-]","");
                             if(!number.isEmpty() && !number.matches("[+]?[0-9]{7,15}")){message("Enter a phone number with 7–15 digits.");return;}
                             f.prefs.edit().putString("callback",number).apply();settings();}).show();
             });
-            button(page,f.flag("muted")?"Resume boundary alerts":"Mute boundary alerts",0,()->{f.prefs.edit().putBoolean("muted",!f.flag("muted")).apply();settings();});
+            rule(familyOptions);item(familyOptions,R.drawable.ic_boundary,f.flag("muted")?"Resume boundary alerts":"Mute boundary alerts",null,()->{f.prefs.edit().putBoolean("muted",!f.flag("muted")).apply();settings();});
+            section("Pairing");
             if(f.str("key").isEmpty())button(page,"Invite child phone",GREEN,this::invite);
             else button(page,"Unpair child and clear history",0,()->confirm("Unpair this child?","This revokes access and clears the last position and walk history on this phone.","Unpair",()->unlink(false)));
         }else if(!cloud){
@@ -356,16 +467,24 @@ public final class MainActivity extends Activity {
                 }).show();
             });
         }
-        button(page,"Reset this phone",0,()->confirm("Erase this phone’s SafeSteps data?","This removes the pairing, saved boundary, and local records. To pair again, also remove the old pairing on the other phone.","Erase",()->{
+        section("This phone");button(page,"Reset this phone",0,()->confirm("Erase this phone’s SafeSteps data?","This removes the pairing, saved boundary, and local records. To pair again, also remove the old pairing on the other phone.","Erase",()->{
             if(WalkService.running || FamilyService.running){message("End the walk or pause the receiver first.");return;}
             unlink(true);
-        }));button(page,"Back",GREEN,this::home);
+        }));if(parent)parentNav();else button(page,"Back to my walk",GREEN,this::home);
     }
     private void history(){
-        layout("history");title("SafeSteps / Parent phone","Walk history");JSONArray a=Family.array(f.str("history"));
-        if(a.length()==0)text(page,"Events appear here when the child phone checks in.",16,MUTED,false);
-        for(int i=a.length()-1;i>=0;i--){JSONObject e=a.optJSONObject(i);LinearLayout c=card();text(c,Alerts.event(e.optString("kind")),17,INK,true);text(c,when(e.optLong("time")),14,MUTED,false);gap(5);}
-        button(page,"Back to walk",GREEN,this::parent);
+        layout("history");title("Walk history");JSONArray a=Family.array(f.str("history"));
+        if(a.length()==0){LinearLayout c=card();c.addView(icon(R.drawable.ic_activity,GREEN,30));space(c,12);text(c,"No walks yet",21,INK,true);space(c,6);text(c,"Walks and SOS requests appear here when the child phone checks in.",16,MUTED,false);}
+        String lastDay="";LinearLayout group=null;
+        for(int i=a.length()-1;i>=0;i--){
+            JSONObject e=a.optJSONObject(i);String kind=e.optString("kind");Date at=new Date(e.optLong("time"));
+            String day=DateFormat.getDateInstance(DateFormat.FULL).format(at);
+            if(!day.equals(lastDay)){gap(9);text(page,day,14,MUTED,true);gap(7);group=list();lastDay=day;}else rule(group);
+            boolean alert="SOS".equals(kind)||"OUTSIDE".equals(kind);LinearLayout entry=horizontal();pad(entry,14,13,13);group.addView(entry);
+            entry.addView(icon("SOS".equals(kind)?R.drawable.ic_sos:alert?R.drawable.ic_alert:R.drawable.ic_walk,alert?RED:GREEN,22));space(entry,12);
+            LinearLayout words=column();entry.addView(words,new LinearLayout.LayoutParams(0,-2,1));text(words,Alerts.event(kind),16,INK,true);space(words,3);text(words,DateFormat.getTimeInstance(DateFormat.SHORT).format(at),13,MUTED,false);
+        }
+        parentNav();
     }
     public void onBackPressed(){if(pairing)return;if(screen.equals("editor")){confirm("Leave the editor?","Any unsaved changes will be lost.","Leave",this::parent);return;}
         if(screen.equals("settings")||screen.equals("history")||screen.equals("join"))home();else super.onBackPressed();}

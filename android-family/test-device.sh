@@ -5,8 +5,12 @@ if git cat-file -e HEAD^1:downloads/SafeSteps-Android.apk 2>/dev/null; then
   previous=$(mktemp --suffix=.apk)
   git show HEAD^1:downloads/SafeSteps-Android.apk > "$previous"
   adb install "$previous"
+  adb shell am start -W -n com.safesteps.app/.MainActivity >/dev/null
+  mkdir -p android-family/build/screen-review
+  adb exec-out screencap -p > android-family/build/screen-review/previous-setup.png
   rm -f "$previous"
 fi
+mkdir -p android-family/build/screen-review
 adb install -r downloads/SafeSteps-Android.apk
 launcher=$(adb shell am start -W -n com.safesteps.app/.MainActivity)
 grep -q 'Status: ok' <<< "$launcher"
@@ -33,3 +37,25 @@ if [[ "${LIVE_FIREBASE:-false}" == "true" ]] || { [[ "${TRUSTED_REVIEW:-false}" 
   echo "$cloud"
   grep -q SAFESTEPS_LTE_OK <<< "$cloud"
 fi
+
+# Exercise larger text on a narrow display as well as the regular handset layout.
+for layout in regular compact; do
+  prefix=""
+  if [[ "$layout" == compact ]]; then
+    adb shell wm size 720x1280
+    adb shell wm density 360
+    adb shell settings put system font_scale 1.35
+    prefix="compact-"
+  fi
+  view_result=$(adb shell am instrument -w -e layoutMode "$layout" com.safesteps.app.test/com.safesteps.app.PhoneSmoke)
+  echo "$view_result"
+  grep -q SAFESTEPS_LAYOUT_OK <<< "$view_result"
+  for screen in welcome pair parent history settings boundary child receipt; do
+    file="${prefix}${screen}"
+    adb exec-out run-as com.safesteps.app cat "cache/$file.png" > "android-family/build/screen-review/$file.png"
+    adb exec-out run-as com.safesteps.app cat "cache/$file.jpg" > "android-family/build/screen-review/$file.jpg"
+    if [[ "$layout" == regular || "$screen" == child || "$screen" == boundary ]]; then
+      base64 -w 3000 "android-family/build/screen-review/$file.jpg" | sed "s|^|SS_PHONE_PREVIEW $file |"
+    fi
+  done
+done

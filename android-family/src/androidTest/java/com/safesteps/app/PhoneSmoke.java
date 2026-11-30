@@ -12,7 +12,8 @@ import org.json.JSONObject;
 /** Exercises the real Android Keystore, pinned socket, and persisted state on a disposable emulator. */
 public class PhoneSmoke extends Instrumentation {
     private boolean liveCloud;
-    public void onCreate(Bundle args){super.onCreate(args);liveCloud=args!=null && "true".equals(args.getString("liveCloud"));start();}
+    private String layoutMode;
+    public void onCreate(Bundle args){super.onCreate(args);liveCloud=args!=null && "true".equals(args.getString("liveCloud"));layoutMode=args==null?null:args.getString("layoutMode");start();}
     static void check(boolean ok,String msg){if(!ok)throw new AssertionError(msg);}
     private Family isolated(String namespace){
         return new Family(new ContextWrapper(getTargetContext()){
@@ -24,6 +25,10 @@ public class PhoneSmoke extends Instrumentation {
         try{
             Activity screen=startActivitySync(new Intent(getTargetContext(),MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             check(screen!=null,"launcher");waitForIdleSync();
+            if(layoutMode!=null){
+                new LayoutPhoneTest(this,screen,"compact".equals(layoutMode)).run();
+                result.putString("stream","SAFESTEPS_LAYOUT_OK "+layoutMode);finish(Activity.RESULT_OK,result);return;
+            }
             if(liveCloud){
                 CloudPhoneTest.run(this,screen,isolated("lte.child"),isolated("lte.other"));
                 result.putString("stream","SAFESTEPS_LTE_OK: cellular pairing, fresh invitations, repair, encrypted reports and offline SOS receipt with the child activity closed");

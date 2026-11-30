@@ -55,7 +55,7 @@ final class WalkMap extends View {
                 scaled=true; changeZoom(Math.log(d.getScaleFactor())/Math.log(2),d.getFocusX(),d.getFocusY()); return true;
             }
         });
-        if(!points.isEmpty()) post(this::fit);
+        if(!points.isEmpty()) post(()->{if(!positioned)fit();});
     }
     public boolean performClick(){super.performClick();return true;}
     public boolean onTouchEvent(MotionEvent e){
@@ -74,6 +74,10 @@ final class WalkMap extends View {
     void mark(Boundary.Point p,boolean old){marker=p;stale=old;if(!positioned && p!=null) center(p);invalidate();}
     void center(Boundary.Point p){lat=Math.max(-85,Math.min(85,p.lat));lon=p.lon;positioned=true;invalidate();}
     boolean positioned(){return positioned;}
+    double[] viewport(){return positioned?new double[]{lat,lon,zoom}:null;}
+    void restoreViewport(double[] saved){
+        if(saved!=null && saved.length==3){zoom=saved[2];center(new Boundary.Point(saved[0],saved[1]));}
+    }
     private double world(){return 256*density*Math.pow(2,zoom);}
     private static double x(double lon){return (lon+180)/360;}
     private static double y(double lat){double s=Math.sin(Math.toRadians(lat));return .5-Math.log((1+s)/(1-s))/(4*Math.PI);}
@@ -112,7 +116,7 @@ final class WalkMap extends View {
             Bitmap bitmap=null;HttpURLConnection c=null;
             try {
                 c=(HttpURLConnection)new URL("https://tile.openstreetmap.org/"+key+".png").openConnection();
-                c.setRequestProperty("User-Agent","SafeStepsFamily/0.2 (+https://github.com/RorriMaesu/SafeSteps)");
+                c.setRequestProperty("User-Agent","SafeStepsFamily/0.4 (+https://github.com/RorriMaesu/SafeSteps)");
                 c.setConnectTimeout(5000);c.setReadTimeout(6000);
                 if(c.getResponseCode()==200)try(InputStream in=c.getInputStream()){bitmap=BitmapFactory.decodeStream(in);}
             } catch(IOException ignored){} finally {if(c!=null)c.disconnect();}
@@ -124,8 +128,18 @@ final class WalkMap extends View {
         });
     }
     protected void onDraw(Canvas c){
-        super.onDraw(c);c.drawColor(0xffe8efe9);pen.setStyle(Paint.Style.FILL);
-        if(!positioned){caption(c,"Center the map to see this area",8,28);return;}
+        super.onDraw(c);c.drawColor(0xffe9eee3);pen.setStyle(Paint.Style.FILL);
+        int step=Math.max(1,(int)(24*density));pen.setColor(0xffcbd6c5);
+        for(int ix=step/2;ix<getWidth();ix+=step)for(int iy=step/2;iy<getHeight();iy+=step)c.drawCircle(ix,iy,density,pen);
+        if(!positioned){
+            float cx=getWidth()/2f,cy=getHeight()/2f;pen.setColor(0xffd7e4cc);c.drawCircle(cx,cy-10*density,24*density,pen);
+            android.graphics.drawable.Drawable empty=getContext().getDrawable(edit?R.drawable.ic_position:R.drawable.ic_map);
+            int half=(int)(13*density);empty.setBounds((int)cx-half,(int)(cy-10*density)-half,(int)cx+half,(int)(cy-10*density)+half);empty.draw(c);
+            String hint=edit?"Choose a map center":"No walk location yet";
+            pen.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));pen.setTextSize(15*getResources().getDisplayMetrics().scaledDensity);
+            pen.setColor(0xff385444);c.drawText(hint,cx-pen.measureText(hint)/2,cy+33*density,pen);
+            return;
+        }
         int z=(int)Math.floor(zoom),count=1<<z;double span=world()/count;
         double left=x(lon)*world()-getWidth()/2.0,top=y(lat)*world()-getHeight()/2.0;
         int x0=(int)Math.floor(left/span),y0=Math.max(0,(int)Math.floor(top/span));boolean missing=false,any=false;
@@ -140,11 +154,13 @@ final class WalkMap extends View {
             Path p=new Path();p.moveTo(sx(shape.get(0)),sy(shape.get(0)));
             for(int i=1;i<shape.size();i++)p.lineTo(sx(shape.get(i)),sy(shape.get(i)));
             if(shape.size()>=3){p.close();pen.setColor(0x22db5548);c.drawPath(p,pen);}
-            pen.setStyle(Paint.Style.STROKE);pen.setStrokeWidth(3*density);pen.setColor(0xffa83832);c.drawPath(p,pen);
+            pen.setStyle(Paint.Style.STROKE);pen.setStrokeJoin(Paint.Join.ROUND);pen.setStrokeWidth(5*density);pen.setColor(0xddffffff);c.drawPath(p,pen);
+            pen.setStrokeWidth(2.8f*density);pen.setColor(0xffac4237);c.drawPath(p,pen);
             pen.setStyle(Paint.Style.FILL);
-            if(edit)for(Boundary.Point v:shape)c.drawCircle(sx(v),sy(v),4*density,pen);
+            if(edit)for(Boundary.Point v:shape){pen.setColor(0xffac4237);c.drawCircle(sx(v),sy(v),5.5f*density,pen);pen.setColor(-1);c.drawCircle(sx(v),sy(v),3*density,pen);}
         }
         if(marker!=null){
+            if(!stale){pen.setColor(0x392e765e);c.drawCircle(sx(marker),sy(marker),16*density,pen);}
             pen.setColor(-1);c.drawCircle(sx(marker),sy(marker),9*density,pen);
             pen.setColor(stale?0xff727d7b:0xff136757);c.drawCircle(sx(marker),sy(marker),6*density,pen);
         }
@@ -152,8 +168,8 @@ final class WalkMap extends View {
         caption(c,"© OpenStreetMap contributors",6,getHeight()/density-7);
     }
     private void caption(Canvas c,String s,float x,float y){
-        float px=x*density,py=y*density;pen.setTextSize(12*density);pen.setColor(0xe6ffffff);
-        c.drawRect(px-3*density,py-14*density,px+pen.measureText(s)+4*density,py+3*density,pen);
+        float px=x*density,py=y*density;pen.setTypeface(Typeface.create("sans-serif",Typeface.NORMAL));pen.setTextSize(12*density);pen.setColor(0xedffffff);
+        c.drawRoundRect(px-3*density,py-14*density,px+pen.measureText(s)+4*density,py+3*density,3*density,3*density,pen);
         pen.setColor(0xff263f37);c.drawText(s,px,py,pen);
     }
 }
