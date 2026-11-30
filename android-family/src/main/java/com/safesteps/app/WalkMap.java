@@ -55,7 +55,10 @@ final class WalkMap extends View {
                 scaled=true; changeZoom(Math.log(d.getScaleFactor())/Math.log(2),d.getFocusX(),d.getFocusY()); return true;
             }
         });
-        if(!points.isEmpty()) post(()->{if(!positioned)fit(true);});
+    }
+    @Override protected void onSizeChanged(int w,int h,int oldW,int oldH){
+        super.onSizeChanged(w,h,oldW,oldH);
+        if(w>0 && h>0 && !positioned && !shape.isEmpty())fit(true);
     }
     public boolean performClick(){super.performClick();return true;}
     public boolean onTouchEvent(MotionEvent e){
@@ -70,7 +73,7 @@ final class WalkMap extends View {
     }
     List<Boundary.Point> vertices(){return new ArrayList<>(shape);}
     void undo(){if(!shape.isEmpty()){shape.remove(shape.size()-1); invalidate();onChange.run();}}
-    void setShape(List<Boundary.Point> points){shape=new ArrayList<>(points); if(!positioned && !shape.isEmpty()) fit(); invalidate();}
+    void setShape(List<Boundary.Point> points){shape=new ArrayList<>(points);if(!positioned && !shape.isEmpty() && getWidth()>0 && getHeight()>0)fit(true);invalidate();}
     void mark(Boundary.Point p,boolean old){marker=p;stale=old;if(!positioned && shape.isEmpty() && p!=null)center(p);invalidate();}
     void center(Boundary.Point p){lat=Math.max(-85,Math.min(85,p.lat));lon=p.lon;positioned=true;invalidate();}
     boolean positioned(){return positioned;}

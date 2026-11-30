@@ -6,6 +6,8 @@ Android 8.0 or newer · Version 0.4.0. Open this page on each phone, tap the lin
 
 SafeSteps connects one parent phone and one child phone. The parent draws a walking boundary. On a walk, the child phone checks GPS locally, speaks up near the red line, and sends its latest position and alerts through Firebase to the parent phone. The parent can see when the last reading arrived and when the connection has gone quiet.
 
+![SafeSteps setup, the parent’s live walk map, and the child’s SOS controls on Android. The walk shown uses sample data.](docs/screens/android-overview.jpg)
+
 ## Set up the two phones
 
 1. Install or update SafeSteps on both phones using the download above. Each phone needs mobile data or Wi-Fi. The phones can be on different carriers or networks.

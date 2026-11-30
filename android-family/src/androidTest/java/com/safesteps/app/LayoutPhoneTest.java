@@ -86,7 +86,9 @@ final class LayoutPhoneTest {
                 double[] initial=map.viewport();map.fit();double[] fitted=map.viewport();
                 PhoneSmoke.check(initial!=null && Math.abs(initial[2]-fitted[2])<.001,"initial map crops the boundary");
             });
-            tap("History");shot("history");tap("Settings");shot("settings");tap("Boundary");visible("Save boundary");shot("boundary");
+            tap("History");shot("history");tap("Settings");shot("settings");tap("Boundary");visible("Save boundary");
+            test.runOnMainSync(()->PhoneSmoke.check(((WalkMap)require("Walking boundary map. Tap to add corners.")).positioned(),"saved editor opens on its boundary"));
+            shot("boundary");
             tap("Undo corner");require("3 corners");recreate();require("3 corners");
             PhoneSmoke.check(f.fence().size()==4,"draft changed the saved boundary");
             test.runOnMainSync(()->ctx.stopService(receiver));
