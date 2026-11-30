@@ -101,7 +101,7 @@ final class Family {
                     .putString("fence",response.getJSONArray("fence").toString())
                     .putLong("revision",response.getLong("revision")).putString("error","");
             if(changed) e.putString("zone","WAITING");
-            if(deliveredSOS) e.putLong("sosDelivered",System.currentTimeMillis());
+            if(deliveredSOS) e.putLong("sosDelivered",parentContact);
             e.commit();
         }
     }

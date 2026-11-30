@@ -2,31 +2,32 @@
 
 **[Download SafeSteps for Android (.apk)](https://raw.githubusercontent.com/RorriMaesu/SafeSteps/main/downloads/SafeSteps-Android.apk)**
 
-Android 8.0 or newer · Version 0.2.0. Open this page on each phone, tap the link, then open the downloaded APK to install it. Choose **Parent phone** on one device and **Child phone** on the other.
+Android 8.0 or newer · Version 0.3.0. Open this page on each phone, tap the link, then open the downloaded APK to install it. Choose **Parent phone** on one device and **Child phone** on the other.
 
-SafeSteps connects one parent phone and one child phone. The parent draws a walking boundary. On a walk, the child phone checks GPS locally, speaks up near the red line, and sends its latest position and alerts directly to the parent phone. The parent can see when the last reading arrived and when the connection has gone quiet.
+SafeSteps connects one parent phone and one child phone. The parent draws a walking boundary. On a walk, the child phone checks GPS locally, speaks up near the red line, and sends its latest position and alerts through Firebase to the parent phone. The parent can see when the last reading arrived and when the connection has gone quiet.
 
 ## Set up the two phones
 
-1. Install the same SafeSteps APK on both Android phones (Android 8.0 or newer). On a phone, open the downloaded APK and allow installation from that source if Android asks.
-2. For neighborhood walks over cellular, install [Tailscale](https://tailscale.com/download/android) on both phones, join the same private network, and keep it connected. Note the parent phone’s Tailscale IPv4 address. For a home trial, the same ordinary Wi-Fi network also works if it allows devices to reach each other.
-3. On the parent phone, choose **Parent phone**, allow notifications and start the receiver. Choose **Edit boundary**, then **My location** or **Coordinates**. Tap corners in order, drag to adjust them and save. **Snap corners to sidewalks** optionally looks up mapped sidewalks near the draft area and lets you review the match. Add a **Parent contact number** in **Family settings** if the child should also be able to call or text.
-4. On the parent phone choose **Invite child phone**. Check that the address is the one you want to use. Share the private invitation directly with the child phone. On that phone choose **Child phone**, paste it and tap **Pair with parent**. Each invitation is valid for ten minutes.
-5. Outdoors on the child phone, tap **Start walk** and allow precise location and notifications. A persistent walk notification appears. Give GPS time to settle. **End walk** stops the GPS service. The parent receiver must remain on to receive reports.
+1. Install or update SafeSteps on both phones using the download above. Each phone needs mobile data or Wi-Fi. The phones can be on different carriers or networks.
+2. On the parent phone, choose **Parent phone**, allow notifications and leave the receiver on. In **Edit boundary**, tap **My location** or **Coordinates**, draw the corners in order, and tap **Save boundary**.
+3. Tap **Invite child phone**. On the child phone, choose **Child phone**, enter or paste the six groups from the parent’s screen, and tap **Pair with parent**. Share the code privately. It can pair one child and is valid for ten minutes.
+4. On the child phone, tap **Start walk** outdoors and allow precise location and notifications. The phone uses its own GPS, including with the screen locked. The receiver shows the last reported position and the time it arrived.
 
-If you paired using a Wi-Fi address, open **Connection settings → Change parent address** on the child phone and enter the parent’s Tailscale address before a cellular walk. The child still checks the same pinned parent identity. No Google Maps key, Firebase account, or hosted database is required for this edition.
+**Already paired on version 0.2?** Install the update over the old app on both phones. End the old walk, choose **Switch to mobile data** on the parent phone, then use **Connection settings → Switch to mobile data** on the child phone to enter the new code. The parent keeps the saved boundary. Finish sending any pending SOS before changing the child’s pairing.
 
 ## Check it together
 
-With both phones in hand, watch the parent’s last-position time advance. Lock the child screen and walk across a test boundary in an open area. Check the spoken warning and parent notification. Send a test **SOS** and wait for the child screen to show a receipt from the parent phone. Turn off the child’s Wi-Fi for a cellular trial. To test a network outage, disconnect the child from the private network for two minutes during a walk. The parent should show the connection loss. After reconnecting, a queued SOS should appear once in history.
+Turn off Wi-Fi on the child phone and leave mobile data and GPS on. For a carrier-only test, disconnect a previously installed VPN too. With both phones in hand, start a walk, lock the child screen, and cross a test boundary in an open area. Check for the spoken warning, the new position time and the parent notification. Send a test **SOS**. The child shows a receipt after the parent phone processes it.
+
+If cellular coverage drops, the child still checks the saved boundary locally and queues alerts. The parent marks an active walk stale after 90 seconds without a new report. When mobile data returns, keep the walk running or reopen SafeSteps to send pending events.
 
 Guidance uses neighborhood-scale polygons. Two consistent fixes confirm a near-boundary warning and three confirm an outside reading. An accuracy estimate over 35 meters, an old reading, or an unconfirmed transition displays a waiting state. GPS cannot reliably identify a particular sidewalk or determine whether crossing a street is safe.
 
 ## Data and delivery
 
-The parent and child phones connect on TCP port 41873 with TLS and an invitation-pinned certificate. Device storage is private to the app and excluded from Android backups. The parent stores the latest fix and up to 100 walk events. **Family settings** lets the parent mute boundary alerts or revoke a pairing and erase records. The child explicitly starts and ends each walk.
+The devices sign in automatically with separate Firebase identities. A one-time invitation authorizes one child to join. The boundary, parent contact number, latest GPS fix and pending walk events are encrypted on the phones before upload. Firebase stores the latest encrypted report and settings, device identifiers, timestamps and the parent’s numeric receipt. The parent keeps its event history locally. **Unpair child and clear history** deletes the family’s cloud room and revokes the child’s access.
 
-The open street map requests visible map tiles from OpenStreetMap. Its server receives the requested tile area and the phone’s network address. GPS checks use the cached boundary even when the street map is unavailable. A pending SOS can be delivered while the walk is running or when the child reopens SafeSteps. The receipt confirms storage on the parent phone. It does not confirm a person read the alert. Force-stopping either app or rebooting ends that phone’s active service. Reopen it and restart the walk or receiver. Both phones must be reachable for timely remote updates. SOS contacts the parent in SafeSteps and does not call emergency services.
+Leave the parent receiver running for alerts. A receipt means the parent phone processed an SOS. The parent still has to see the notification. Force-stopping either app or rebooting ends that phone’s service. Reopen SafeSteps to restart it. For a call or ordinary text, add a **Parent contact number** in **Family settings**. SOS contacts the paired parent. Map tiles are requested from OpenStreetMap, which receives the visible map area and network address.
 
 ## Build and test
 
@@ -38,5 +39,7 @@ cd android-family
 ```
 
 On Windows, use `gradlew.bat`. The signed debug APK is under `android-family/build/outputs/apk/debug/`. For USB development, `npm run android` in `mobile/` builds, installs and opens the Android family app. Keep the same signing key for in-place updates. CI builds an instrumentation APK and checks pairing, SOS delivery, retries and revocation. It also runs the parent receiver and the child GPS service, feeds the emulator an inside-to-outside route with the screen off, and checks the reports received by the peer.
+
+To run the live cellular integration check, enable **live_firebase** when running the Android workflow manually. It uses disposable identities, synthetic coordinates and the deployed database rules, then removes its test room and accounts. The deployed rules are versioned in [database.rules.json](firebase/database.rules.json). From the repo root, a project maintainer can deploy them with `firebase deploy --only database --project safesteps-35cf6`.
 
 The [original design](appPlanFiles/appPlan.md) includes additional product work. This family edition supports one parent receiver and one child. Sidewalk matching adjusts individual corners, and SMS fallback opens the child's messaging app for the child to send. Future work includes automatic SMS escalation, dynamic parent proximity, a web dashboard and account recovery. The earlier [Expo prototype](mobile/) remains available for cross-platform development.

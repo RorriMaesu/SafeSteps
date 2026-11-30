@@ -5,7 +5,7 @@
     "walks": {
       "$room": {
         ".read": "auth != null && (data.child('owner').val() === auth.uid || data.child('child').val() === auth.uid)",
-        ".write": "auth != null && $room.matches(/^[a-f0-9]{64}$/) && ((!data.exists() && newData.child('owner').val() === auth.uid && !newData.child('child').exists()) || data.child('owner').val() === auth.uid)",
+        ".write": "auth != null && $room.matches(/^[a-f0-9]{64}$/) && ((!data.exists() && !newData.exists()) || (!data.exists() && newData.child('owner').val() === auth.uid && !newData.child('child').exists()) || data.child('owner').val() === auth.uid)",
         ".validate": "newData.hasChildren(['owner','opened','settings'])",
         "owner": {
           ".validate": "newData.isString() && ((!data.exists() && newData.val() === auth.uid) || newData.val() === data.val())"

@@ -280,7 +280,15 @@ public final class MainActivity extends Activity {
                     parent();
                     new AlertDialog.Builder(this).setTitle("Child phone invitation")
                         .setMessage(code+"\n\nEnter this code on the child phone or share it privately. It accepts one child and expires in 10 minutes.")
-                        .setNegativeButton("Done",null).setPositiveButton("Share code",(d,w)->{
+                        .setNegativeButton("Done",null).setNeutralButton("Copy code",(d,w)->{
+                            android.content.ClipData clip=android.content.ClipData.newPlainText("SafeSteps pairing code",code);
+                            if(Build.VERSION.SDK_INT>=33){
+                                android.os.PersistableBundle extras=new android.os.PersistableBundle();
+                                extras.putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE,true);
+                                clip.getDescription().setExtras(extras);
+                            }
+                            getSystemService(android.content.ClipboardManager.class).setPrimaryClip(clip);
+                        }).setPositiveButton("Share code",(d,w)->{
                             Intent send=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,code);
                             startActivity(Intent.createChooser(send,"Send to child phone"));
                         }).show();
@@ -298,7 +306,7 @@ public final class MainActivity extends Activity {
         ChildLink.network.execute(()->{
             try{
                 if(f.str("role").equals("parent") && (CloudWalk.enabled(f) || !f.str("draftCode").isEmpty()))CloudWalk.revoke(f);
-                else f.forgetChild();
+                else if(!reset)f.forgetChild();
                 if(reset){
                     if(!f.str("fbUid").isEmpty())new FirebaseClient(f).deleteIdentity();
                     synchronized(Family.LOCK){f.prefs.edit().clear().commit();}
