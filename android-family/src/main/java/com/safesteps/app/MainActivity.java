@@ -24,15 +24,15 @@ public final class MainActivity extends Activity {
     private static final int FOREST=0xff153e32, LIME=0xffe0efaa, LINE=0xffd8dfd4, MIST=0xffedf2e7, WHITE=0xffffffff;
     private final Handler ui=new Handler(Looper.getMainLooper());
     private Family f;
-    private LinearLayout page,root,dock;
+    private LinearLayout page,root,dock,connectionStrip,latestAlert;
     private LinearLayout contacts;
-    private TextView status,detail,connection,delivery;
+    private TextView status,detail,connection,delivery,alertSummary;
     private ImageView stateIcon;
     private Button action;
     private WalkMap map;
     private EditText invitationInput;
     private boolean visible,pairing;
-    private String screen="",lastShape="";
+    private String screen="",lastShape="",lastHistory="";
     private long lastSync;
     private Runnable afterPermission;
     private LocationListener pendingLocation;
@@ -80,7 +80,7 @@ public final class MainActivity extends Activity {
         group.addView(s,vertical?1:dp(size),vertical?dp(size):1);
     }
     private void layout(String name){
-        cancelLocation();screen=name;map=null;contacts=null;status=detail=connection=delivery=null;action=null;stateIcon=null;lastShape="";
+        cancelLocation();screen=name;map=null;contacts=connectionStrip=latestAlert=null;status=detail=connection=delivery=alertSummary=null;action=null;stateIcon=null;lastShape=lastHistory="";
         root=column();root.setGravity(Gravity.CENTER_HORIZONTAL);root.setBackgroundColor(PAPER);
         root.setOnApplyWindowInsetsListener((v,insets)->{
             v.setPadding(insets.getSystemWindowInsetLeft(),insets.getSystemWindowInsetTop(),insets.getSystemWindowInsetRight(),insets.getSystemWindowInsetBottom());return insets;
@@ -139,6 +139,12 @@ public final class MainActivity extends Activity {
         space(line,6);line.addView(icon(R.drawable.ic_arrow,MUTED,16));line.setOnClickListener(v->tap.run());line.setFocusable(true);
     }
     private void rule(LinearLayout group){View line=new View(this);line.setBackgroundColor(LINE);group.addView(line,-1,dp(1));}
+    private void mapControl(LinearLayout bar,int glyph,String label,String accessible,Runnable run){
+        LinearLayout target=horizontal();target.setGravity(Gravity.CENTER);pad(target,3,4,4);target.setMinimumHeight(dp(48));target.setBackground(press(WHITE,12,0));
+        bar.addView(target,new LinearLayout.LayoutParams(0,-2,1));target.addView(icon(glyph,GREEN,18));space(target,5);
+        text(target,label,14,INK,true).setGravity(Gravity.CENTER);
+        target.setContentDescription(accessible);target.setFocusable(true);target.setOnClickListener(v->run.run());
+    }
     private LinearLayout list(){LinearLayout v=column();pad(v,2,2,2);v.setBackground(surface(WHITE,18,LINE));page.addView(v);return v;}
     private void parentNav(){
         dock.setVisibility(View.VISIBLE);dock.setBackgroundColor(PAPER);rule(dock);LinearLayout tabs=horizontal();pad(tabs,6,3,3);dock.addView(tabs,-1,-2);
@@ -148,7 +154,7 @@ public final class MainActivity extends Activity {
     private void tab(LinearLayout tabs,String id,String label,int res,Runnable open){
         boolean selected=screen.equals(id);LinearLayout t=column();t.setGravity(Gravity.CENTER);pad(t,1,5,5);t.setMinimumHeight(dp(54));
         t.setBackground(press(selected?MIST:PAPER,14,0));tabs.addView(t,new LinearLayout.LayoutParams(0,-2,1));t.addView(icon(res,selected?GREEN:MUTED,20));
-        space(t,3);text(t,label,12,selected?GREEN:MUTED,selected);t.setContentDescription(label);t.setSelected(selected);t.setFocusable(true);
+        space(t,3);text(t,label,12,selected?GREEN:MUTED,selected).setGravity(Gravity.CENTER);t.setContentDescription(label);t.setSelected(selected);t.setFocusable(true);
         t.setOnClickListener(v->{if(selected)return;if("editor".equals(screen) && !Family.coordinates(map.vertices()).toString().equals(f.str("fence")) && !(map.vertices().isEmpty() && f.fence().isEmpty()))
             confirm("Leave the editor?","Your unsaved corners will be lost.","Leave",open);else open.run();});
     }
@@ -197,23 +203,31 @@ public final class MainActivity extends Activity {
         status=text(info,"Waiting for an update",20,WHITE,true);space(info,4);detail=text(info,"",13,0xffd2e2d6,false);
         map=new WalkMap(this,f.fence(),false);panel.addView(map,-1,dp(Math.min(320,Math.max(155,getResources().getConfiguration().screenHeightDp*.28f))));
         lastShape=f.str("fence");
-        LinearLayout r=compact()?column():horizontal();pad(r,8,3,3);panel.addView(r,-1,-2);
-        symbol(button(r,"Fit boundary",0,()->{if(f.fence().isEmpty())message("The parent can draw a walking area in Boundary.");else map.fit();}),R.drawable.ic_boundary,GREEN);
-        symbol(button(r,"Last position",0,()->{
-            JSONObject fix=Family.object(f.str("fix"));if(fix.has("lat"))map.center(point(fix));else message("No location has arrived yet.");}),R.drawable.ic_position,GREEN);
-        gap(12);LinearLayout signal=horizontal();pad(signal,14,12,12);signal.setBackground(bg(MIST,14));page.addView(signal,-1,-2);
-        signal.addView(icon(R.drawable.ic_signal,GREEN,20));space(signal,10);connection=text(signal,"",14,INK,false);
+        LinearLayout r=horizontal();pad(r,4,2,2);panel.addView(r,-1,-2);
+        mapControl(r,R.drawable.ic_boundary,"Fit area","Fit walking boundary",()->{if(f.fence().isEmpty())message("The parent can draw a walking area in Boundary.");else map.fit();});
+        View divider=new View(this);divider.setBackgroundColor(LINE);r.addView(divider,dp(1),dp(22));
+        mapControl(r,R.drawable.ic_position,"Last position","Center last position",()->{
+            JSONObject fix=Family.object(f.str("fix"));if(fix.has("lat"))map.center(point(fix));else message("No location has arrived yet.");});
+        gap(12);connectionStrip=horizontal();pad(connectionStrip,12,8,8);connectionStrip.setBackground(bg(MIST,14));page.addView(connectionStrip,-1,-2);
+        connectionStrip.addView(icon(R.drawable.ic_signal,GREEN,20));space(connectionStrip,9);connection=text(connectionStrip,"",14,INK,false);
+        connection.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
     }
     private void parent(){
         board("parent","Family walk");
-        action=button(page,"Start receiver",GREEN,()->{if(FamilyService.running)
+        action=button(connectionStrip,"Start",0,()->{if(FamilyService.running)
             confirm("Pause the receiver?","The child can still hear local guidance. New locations and SOS requests reach you when the connection resumes.","Pause",()->stopService(new Intent(this,FamilyService.class)));
             else startReceiver();});
+        LinearLayout.LayoutParams receiverSize=new LinearLayout.LayoutParams(-2,-2);receiverSize.leftMargin=dp(6);action.setLayoutParams(receiverSize);
         if(f.str("key").isEmpty() || !CloudWalk.enabled(f)){
             section("Family setup");LinearLayout setup=list();
             item(setup,R.drawable.ic_link,CloudWalk.enabled(f)?"Invite child phone":"Switch to mobile data","Get a private pairing code.",this::invite);
             if(f.fence().isEmpty()){rule(setup);item(setup,R.drawable.ic_boundary,"Draw a boundary","Choose the area for a walk.",this::editor);}
         }
+        latestAlert=column();latestAlert.setVisibility(View.GONE);page.addView(latestAlert,-1,-2);space(latestAlert,12);
+        LinearLayout alert=horizontal();pad(alert,14,12,12);alert.setBackground(press(WHITE,16,LINE));latestAlert.addView(alert,-1,-2);
+        alert.addView(icon(R.drawable.ic_activity,GREEN,22));space(alert,10);LinearLayout info=column();alert.addView(info,new LinearLayout.LayoutParams(0,-2,1));
+        text(info,"Latest alert",14,MUTED,true);space(info,3);alertSummary=text(info,"",16,INK,true);
+        alert.addView(icon(R.drawable.ic_arrow,MUTED,16));alert.setOnClickListener(v->history());alert.setFocusable(true);
         parentNav();refresh();
     }
     private void startReceiver(){notifications(()->{startForegroundService(new Intent(this,FamilyService.class));ui.postDelayed(this::refresh,500);});}
@@ -276,6 +290,14 @@ public final class MainActivity extends Activity {
     }
     private static Boundary.Point point(JSONObject fix){return new Boundary.Point(fix.optDouble("lat"),fix.optDouble("lon"));}
     private String when(long time){return time<=0?"never":DateFormat.getDateTimeInstance(DateFormat.SHORT,DateFormat.MEDIUM).format(new Date(time));}
+    private String age(long time,long now){
+        long seconds=(now-time)/1000;
+        if(time<=0 || seconds<0 || seconds>=86400)return when(time);
+        if(seconds<10)return "just now";
+        if(seconds<60)return seconds+" s ago";
+        if(seconds<3600)return seconds/60+" min ago";
+        return seconds/3600+" h ago";
+    }
     private void refresh(){
         boolean parent=screen.equals("parent"), child=screen.equals("child");
         if((!parent && !child) || status==null)return;
@@ -294,17 +316,22 @@ public final class MainActivity extends Activity {
         else if(!active)headline=parent?"No active walk":"Ready for a walk";
         else if(f.fence().isEmpty())headline="Waiting for a boundary";
         else if(!current || f.str("zone").equals("WAITING") || f.str("zone").isEmpty())headline="Waiting for reliable GPS";
-        else headline=Alerts.event(f.str("zone")).replace(".","");
+        else if("INSIDE".equals(f.str("zone")))headline="Inside boundary";
+        else if("NEAR".equals(f.str("zone")))headline="Near boundary";
+        else if("OUTSIDE".equals(f.str("zone")))headline="Outside boundary";
+        else headline="Waiting for reliable GPS";
         boolean caution=headline.startsWith("Outside") || headline.startsWith("Near") || headline.contains("lost");
         status.setText(headline);status.setTextColor(caution?0xffffd6a6:WHITE);
         stateIcon.setImageResource(caution?R.drawable.ic_alert:current?R.drawable.ic_position:R.drawable.ic_map);
         stateIcon.setColorFilter(caution?0xffffd6a6:LIME);
         double accuracy=fix.optDouble("accuracy");
-        detail.setText(fix.has("lat")?"Last fix "+when(time)+(accuracy>0?"  ·  ±"+Math.round(accuracy)+" m":"  ·  Accuracy unknown"):"No position reported yet");
+        detail.setText(fix.has("lat")?"Last fix "+age(time,now)+(accuracy>0?"  ·  ±"+Math.round(accuracy)+" m":"  ·  Accuracy unknown"):"No position reported yet");
+        if(fix.has("lat"))detail.setContentDescription(detail.getText()+". Recorded "+when(time));
+        else detail.setContentDescription(null);
         String line=parent?(FamilyService.running?"Receiver on":"Receiver paused"):(linked && f.str("error").isEmpty()?"Parent connected":"Waiting for parent connection");
         if(parent && !f.str("hostError").isEmpty())line=f.str("hostError");
         if(child && CloudWalk.enabled(f) && !f.str("error").isEmpty())line=f.str("error");
-        if(!parent || !f.str("key").isEmpty())line+="\nLast contact "+when(contact);
+        if(!parent || !f.str("key").isEmpty())line+="\nLast contact "+age(contact,now);
         if(child){
             if(contacts!=null)contacts.setVisibility(f.str("callback").isEmpty()?View.GONE:View.VISIBLE);
             JSONArray q=Family.array(f.str("pending"));int sos=0;
@@ -315,12 +342,25 @@ public final class MainActivity extends Activity {
         }
         if(f.flag("muted"))line+="\nBoundary alerts muted by parent";
         connection.setText(line);
-        if(action!=null)action.setText(parent?(FamilyService.running?"Pause receiver":"Start receiver"):(active?"End walk":"Start walk"));
+        if(parent && latestAlert!=null && !lastHistory.equals(f.str("history"))){
+            lastHistory=f.str("history");latestAlert.setVisibility(View.GONE);JSONArray entries=Family.array(lastHistory);
+            for(int i=entries.length()-1;i>=0;i--){
+                JSONObject entry=entries.optJSONObject(i);if(entry==null)continue;
+                String kind=entry.optString("kind");
+                if(!"SOS".equals(kind) && !"OUTSIDE".equals(kind) && !"NEAR".equals(kind))continue;
+                String name="SOS".equals(kind)?"Help requested":"OUTSIDE".equals(kind)?"Outside boundary":"Near boundary";
+                alertSummary.setText(name+"\n"+when(entry.optLong("time")));latestAlert.setVisibility(View.VISIBLE);break;
+            }
+        }
+        if(action!=null){
+            action.setText(parent?(FamilyService.running?"Pause":"Start"):(active?"End walk":"Start walk"));
+            if(parent)action.setContentDescription(FamilyService.running?"Pause receiver":"Start receiver");
+        }
     }
     private void editor(){editor(null);}
     private void editor(Bundle saved){
-        layout("editor");title("Walking boundary");
-        text(page,"Tap to add corners. Drag a corner to adjust the red boundary.",16,MUTED,false);gap(12);
+        layout("editor");title("Boundary");
+        text(page,"Tap to add corners. Drag a corner to adjust it.",16,MUTED,false);gap(12);
         map=new WalkMap(this,saved==null?f.fence():Family.points(Family.array(saved.getString("draftCorners","[]"))),true);
         if(saved!=null)map.restoreViewport(saved.getDoubleArray("viewport"));
         map.setBackground(bg(MIST,18));map.setClipToOutline(true);page.addView(map,-1,dp(Math.min(380,Math.max(200,getResources().getConfiguration().screenHeightDp*.38f))));
@@ -430,7 +470,7 @@ public final class MainActivity extends Activity {
         });
     }
     private void settings(){
-        boolean parent=f.str("role").equals("parent");layout("settings");title("Connection settings");
+        boolean parent=f.str("role").equals("parent");layout("settings");title(parent?"Family settings":"Connection settings");
         boolean cloud=CloudWalk.enabled(f);
         LinearLayout account=card();text(account,parent?(f.str("key").isEmpty()?"No child paired":"One child phone paired"):(f.flag("pairingLost")?"Family pairing needs attention":cloud?"Paired over mobile data or Wi-Fi":"Paired to "+f.str("host")),20,INK,true);space(account,6);
         text(account,cloud?"Each phone uses its own internet connection. Keep the parent receiver on for alerts. The child’s GPS guidance also works offline.":
@@ -480,8 +520,9 @@ public final class MainActivity extends Activity {
             JSONObject e=a.optJSONObject(i);String kind=e.optString("kind");Date at=new Date(e.optLong("time"));
             String day=DateFormat.getDateInstance(DateFormat.FULL).format(at);
             if(!day.equals(lastDay)){gap(9);text(page,day,14,MUTED,true);gap(7);group=list();lastDay=day;}else rule(group);
-            boolean alert="SOS".equals(kind)||"OUTSIDE".equals(kind);LinearLayout entry=horizontal();pad(entry,14,13,13);group.addView(entry);
-            entry.addView(icon("SOS".equals(kind)?R.drawable.ic_sos:alert?R.drawable.ic_alert:R.drawable.ic_walk,alert?RED:GREEN,22));space(entry,12);
+            boolean alert="SOS".equals(kind)||"OUTSIDE".equals(kind),near="NEAR".equals(kind);LinearLayout entry=horizontal();pad(entry,14,13,13);group.addView(entry);
+            int glyph="SOS".equals(kind)?R.drawable.ic_sos:alert||near?R.drawable.ic_alert:"INSIDE".equals(kind)?R.drawable.ic_check:"STOP".equals(kind)?R.drawable.ic_pause:R.drawable.ic_walk;
+            entry.addView(icon(glyph,alert?RED:near?0xff87581b:GREEN,22));space(entry,12);
             LinearLayout words=column();entry.addView(words,new LinearLayout.LayoutParams(0,-2,1));text(words,Alerts.event(kind),16,INK,true);space(words,3);text(words,DateFormat.getTimeInstance(DateFormat.SHORT).format(at),13,MUTED,false);
         }
         parentNav();

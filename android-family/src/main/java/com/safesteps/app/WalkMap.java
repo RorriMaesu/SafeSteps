@@ -55,7 +55,7 @@ final class WalkMap extends View {
                 scaled=true; changeZoom(Math.log(d.getScaleFactor())/Math.log(2),d.getFocusX(),d.getFocusY()); return true;
             }
         });
-        if(!points.isEmpty()) post(()->{if(!positioned)fit();});
+        if(!points.isEmpty()) post(()->{if(!positioned)fit(true);});
     }
     public boolean performClick(){super.performClick();return true;}
     public boolean onTouchEvent(MotionEvent e){
@@ -71,7 +71,7 @@ final class WalkMap extends View {
     List<Boundary.Point> vertices(){return new ArrayList<>(shape);}
     void undo(){if(!shape.isEmpty()){shape.remove(shape.size()-1); invalidate();onChange.run();}}
     void setShape(List<Boundary.Point> points){shape=new ArrayList<>(points); if(!positioned && !shape.isEmpty()) fit(); invalidate();}
-    void mark(Boundary.Point p,boolean old){marker=p;stale=old;if(!positioned && p!=null) center(p);invalidate();}
+    void mark(Boundary.Point p,boolean old){marker=p;stale=old;if(!positioned && shape.isEmpty() && p!=null)center(p);invalidate();}
     void center(Boundary.Point p){lat=Math.max(-85,Math.min(85,p.lat));lon=p.lon;positioned=true;invalidate();}
     boolean positioned(){return positioned;}
     double[] viewport(){return positioned?new double[]{lat,lon,zoom}:null;}
@@ -93,10 +93,13 @@ final class WalkMap extends View {
         Boundary.Point original=at(focusX,focusY);zoom=Math.min(19,Math.max(3,zoom+amount));
         center(original);move(getWidth()/2.0-focusX,getHeight()/2.0-focusY);
     }
-    void fit(){
+    void fit(){fit(false);}
+    private void fit(boolean includePosition){
         if(shape.isEmpty()){if(marker!=null)center(marker);return;}
         Boundary.Point first=shape.get(0);double minX=0,maxX=0,minY=y(first.lat),maxY=minY;
-        for(Boundary.Point p:shape){double dx=Boundary.delta(p.lon,first.lon)/360;
+        List<Boundary.Point> bounds=shape;
+        if(includePosition && marker!=null){bounds=new ArrayList<>(shape);bounds.add(marker);}
+        for(Boundary.Point p:bounds){double dx=Boundary.delta(p.lon,first.lon)/360;
             minX=Math.min(minX,dx);maxX=Math.max(maxX,dx);minY=Math.min(minY,y(p.lat));maxY=Math.max(maxY,y(p.lat));}
         center(new Boundary.Point(latitude((maxY+minY)/2),Boundary.delta(first.lon+(maxX+minX)*180,0)));
         if(getWidth()>0 && getHeight()>0){

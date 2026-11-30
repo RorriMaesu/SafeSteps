@@ -39,6 +39,8 @@ if [[ "${LIVE_FIREBASE:-false}" == "true" ]] || { [[ "${TRUSTED_REVIEW:-false}" 
 fi
 
 # Exercise larger text on a narrow display as well as the regular handset layout.
+preview=false
+if [[ "${TRUSTED_REVIEW:-false}" == true ]] && git log -1 --format=%B HEAD^2 | grep -Fq '[screen preview]'; then preview=true; fi
 for layout in regular compact; do
   prefix=""
   if [[ "$layout" == compact ]]; then
@@ -46,6 +48,10 @@ for layout in regular compact; do
     adb shell wm density 360
     adb shell settings put system font_scale 1.35
     prefix="compact-"
+  else
+    adb shell wm size 1080x2340
+    adb shell wm density 430
+    adb shell settings put system font_scale 1.0
   fi
   view_result=$(adb shell am instrument -w -e layoutMode "$layout" com.safesteps.app.test/com.safesteps.app.PhoneSmoke)
   echo "$view_result"
@@ -54,7 +60,7 @@ for layout in regular compact; do
     file="${prefix}${screen}"
     adb exec-out run-as com.safesteps.app cat "cache/$file.png" > "android-family/build/screen-review/$file.png"
     adb exec-out run-as com.safesteps.app cat "cache/$file.jpg" > "android-family/build/screen-review/$file.jpg"
-    if [[ "$layout" == regular || "$screen" == child || "$screen" == boundary ]]; then
+    if [[ "$preview" == true && ( "$layout" == regular || "$screen" == child || "$screen" == boundary ) ]]; then
       base64 -w 3000 "android-family/build/screen-review/$file.jpg" | sed "s|^|SS_PHONE_PREVIEW $file |"
     fi
   done

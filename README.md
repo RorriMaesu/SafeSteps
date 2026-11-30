@@ -1,6 +1,6 @@
 # SafeSteps for Android
 
-**[Download SafeSteps for Android (.apk)](downloads/SafeSteps-Android.apk?raw=true)**
+**[Download SafeSteps for Android (.apk)](https://raw.githubusercontent.com/RorriMaesu/SafeSteps/main/downloads/SafeSteps-Android.apk)**
 
 Android 8.0 or newer · Version 0.4.0. Open this page on each phone, tap the link, then open the downloaded APK to install it. Choose **Parent phone** on one device and **Child phone** on the other.
 
@@ -27,7 +27,7 @@ Guidance uses neighborhood-scale polygons. Two consistent fixes confirm a near-b
 
 The devices sign in automatically with separate Firebase identities. A one-time invitation authorizes one child to join. The boundary, parent contact number, latest GPS fix and pending walk events are encrypted on the phones before upload. Firebase stores the latest encrypted report and settings, device identifiers, timestamps and the parent’s numeric receipt. The parent keeps its event history locally. **Unpair child and clear history** deletes the family’s cloud room and revokes the child’s access.
 
-Leave the parent receiver running for alerts. A receipt means the parent phone processed an SOS. The parent still has to see the notification. If the parent has unpaired the child phone, the child can continue local boundary guidance. End the walk and use **Connection settings → Enter new family code** to pair again. Pairing with a new family code clears old undelivered requests. Force-stopping either app or rebooting ends that phone’s service. Reopen SafeSteps to restart it. For a call or ordinary text, add a **Parent contact number** in **Family settings**. SOS contacts the paired parent. Map tiles are requested from OpenStreetMap, which receives the visible map area and network address.
+Leave the parent receiver running for alerts. A receipt means the parent phone processed an SOS. The parent still has to see the notification. If the parent has unpaired the child phone, the child can continue local boundary guidance. End the walk and use **Connection settings → Enter new family code** to pair again. Pairing with a new family code clears old undelivered requests. Force-stopping either app or rebooting ends that phone’s service. Reopen SafeSteps to restart it. For a call or ordinary text, add a **Parent contact number** in **Settings**. SOS contacts the paired parent. Map tiles are requested from OpenStreetMap, which receives the visible map area and network address.
 
 ## Build and test
 

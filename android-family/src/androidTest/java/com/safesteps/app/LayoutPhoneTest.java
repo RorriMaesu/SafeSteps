@@ -81,6 +81,11 @@ final class LayoutPhoneTest {
             f.prefs.edit().putBoolean("remoteActive",true).putLong("contact",now).putString("zone","INSIDE").putString("history",events.toString())
                 .putString("fix",Family.json("lat",45.5195,"lon",-122.6995,"accuracy",6,"time",now).toString()).commit();
             test.runOnMainSync(()->ctx.startForegroundService(receiver));relaunch();Thread.sleep(3500);visible("History");shot("parent");
+            test.runOnMainSync(()->{
+                WalkMap map=(WalkMap)require("Walking boundary and last reported location");
+                double[] initial=map.viewport();map.fit();double[] fitted=map.viewport();
+                PhoneSmoke.check(initial!=null && Math.abs(initial[2]-fitted[2])<.001,"initial map crops the boundary");
+            });
             tap("History");shot("history");tap("Settings");shot("settings");tap("Boundary");visible("Save boundary");shot("boundary");
             tap("Undo corner");require("3 corners");recreate();require("3 corners");
             PhoneSmoke.check(f.fence().size()==4,"draft changed the saved boundary");
