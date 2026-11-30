@@ -20,15 +20,9 @@ final class CloudWalk {
         String code=f.str("draftCode");
         if(code.isEmpty()){code=FamilyCode.create();f.prefs.edit().putString("draftCode",code).commit();}
         String config=settings(f);
-        // A draft is private to this phone until this operation commits and returns.
-        try{
-            api.data(code,"","PUT",Family.json("owner",api.uid(),"opened",stamp(),"settings",FamilyCode.seal(code,"settings",config)),"null_etag",null);
-        }catch(FirebaseClient.Changed lostReply){
-            JSONObject room=(JSONObject)api.data(code,"","GET",null);
-            if(room.has("child"))throw new IOException("A child phone is already paired.");
-            // This unshared draft may be days old after an interrupted setup. Restart its ten minutes.
-            api.data(code,"","PATCH",Family.json("opened",stamp(),"settings",FamilyCode.seal(code,"settings",config)));
-        }
+        // Drafts have never been displayed. PATCH supports a lost create reply without requiring
+        // read access to a room before it exists. Previously shared codes take the retirement path.
+        api.data(code,"","PATCH",Family.json("owner",api.uid(),"opened",stamp(),"settings",FamilyCode.seal(code,"settings",config)));
         boolean switching=!enabled(f);
         android.content.SharedPreferences.Editor e=f.prefs.edit().putBoolean("cloudMode",true).putString("cloudCode",code)
                 .putString("publishedSettings",config).remove("draftCode");
@@ -44,13 +38,13 @@ final class CloudWalk {
             match=tag[0];f.prefs.edit().putString("retiringTag",match).commit();
         }
         try{api.data(code,"","DELETE",null,match,null);}
-        catch(FirebaseClient.Changed changed){
-            // A missing room means an earlier delete succeeded before the phone lost its reply.
-            try{api.data(code,"","DELETE",null,"null_etag",null);}
-            catch(FirebaseClient.Changed stillExists){
+        catch(FirebaseClient.Changed | FirebaseClient.Denied oldVersion){
+            // An owner can read an existing room. A missing room is unreadable after a lost delete reply.
+            try{
+                api.data(code,"","GET",null);
                 f.prefs.edit().remove("retiringTag").commit();
                 throw new IOException("The invitation changed. Check the parent screen and try again.");
-            }
+            }catch(FirebaseClient.Denied gone){ /* No accessible room to retire. */ }
         }
         f.prefs.edit().remove("cloudCode").remove("retiringTag").remove("publishedSettings").commit();
     }
