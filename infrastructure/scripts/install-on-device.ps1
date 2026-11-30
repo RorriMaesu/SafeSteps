@@ -1,5 +1,5 @@
 param(
-  [string]$AdbPath = 'C:\Android\sdk\platform-tools\adb.exe',
+  [string]$AdbPath = $(if ($env:ANDROID_HOME) { Join-Path $env:ANDROID_HOME 'platform-tools\adb.exe' } else { (Get-Command adb -ErrorAction Stop).Source }),
   [string]$PackageName = 'com.safesteps.app',
   [int]$TimeoutSec = 300,
   [string]$TargetSerial,
@@ -12,9 +12,8 @@ if (-not (Test-Path $AdbPath)) {
   exit 1
 }
 
-$apkRelease = 'd:\boundariesApp\mobile\android\app\build\outputs\apk\release\app-release.apk'
-$apkDebug   = 'd:\boundariesApp\mobile\android\app\build\outputs\apk\debug\app-debug.apk'
-$apk = if (Test-Path $apkRelease) { $apkRelease } elseif (Test-Path $apkDebug) { $apkDebug } else { $null }
+$debugDir = Join-Path $PSScriptRoot '..\..\android-family\build\outputs\apk\debug'
+$apk = Get-ChildItem -LiteralPath $debugDir -Filter '*.apk' -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
 if (-not $apk) {
   Write-Error "APK not found. Build the app first."
   exit 1
@@ -66,16 +65,13 @@ if (-not $targets -or $targets.Count -eq 0) {
 
 foreach ($serial in $targets) {
   Write-Host "Installing to device: $serial"
-  Write-Host "Uninstalling previous package (if any)..."
-  & $AdbPath -s $serial uninstall $PackageName | Out-Null
-
   Write-Host "Installing APK..."
   $install = & $AdbPath -s $serial install -r $apk
   Write-Host $install
   $installSucceeded = ($install -match '(?i)Success') -or ($LASTEXITCODE -eq 0)
   if (-not $installSucceeded) {
     Write-Error "APK install may have failed on $serial. Output: $install"
-    continue
+    exit 1
   }
 
   Write-Host "Launching app on $serial..."

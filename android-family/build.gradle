@@ -1,0 +1,18 @@
+plugins { id 'com.android.application' version '8.7.3' }
+android {
+    namespace 'com.safesteps.app'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'com.safesteps.app'
+        minSdk 26
+        targetSdk 35
+        versionCode 3
+        versionName '0.3.0'
+        testInstrumentationRunner 'com.safesteps.app.PhoneSmoke'
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+}
+dependencies { testImplementation 'junit:junit:4.13.2' }

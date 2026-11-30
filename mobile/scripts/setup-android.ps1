@@ -39,14 +39,7 @@ if (-not $Jdk) {
 }
 
 # Write local.properties
-$projectDir = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-$androidDir = Join-Path $projectDir 'android'
-if (-not (Test-Path $androidDir)) {
-  Write-Info 'Android folder not found. Running expo prebuild...'
-  Push-Location $projectDir
-  npx expo prebuild --platform android --non-interactive | Out-Null
-  Pop-Location
-}
+$androidDir = (Resolve-Path (Join-Path $PSScriptRoot '..\..\android-family')).Path
 
 $localProps = Join-Path $androidDir 'local.properties'
 if ($Sdk -and (Test-Path $androidDir)) {
