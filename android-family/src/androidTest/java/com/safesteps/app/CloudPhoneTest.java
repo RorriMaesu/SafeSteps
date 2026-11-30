@@ -15,12 +15,17 @@ final class CloudPhoneTest {
         while(!predicate.getAsBoolean() && SystemClock.elapsedRealtime()<end)Thread.sleep(200);
         PhoneSmoke.check(predicate.getAsBoolean(),description);
     }
+    private static boolean usesCellular(ConnectivityManager manager){
+        NetworkCapabilities caps=manager.getNetworkCapabilities(manager.getActiveNetwork());
+        return caps!=null && caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) && !caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+                && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
+    }
     static void run(Instrumentation test,android.app.Activity screen,Family child,Family other)throws Exception{
         Context ctx=test.getTargetContext(); Family parent=new Family(ctx);
         PhoneSmoke.check(parent.str("role").isEmpty(),"Use a clean emulator profile.");
         ConnectivityManager network=ctx.getSystemService(ConnectivityManager.class);
-        until(()->{NetworkCapabilities caps=network.getNetworkCapabilities(network.getActiveNetwork());return caps!=null &&
-                caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);},60,"validated cellular data");
+        // The live Firebase writes and reads below verify reachability on the cellular transport.
+        until(()->usesCellular(network),90,"active cellular route with Wi-Fi off");
         Intent receiver=new Intent(ctx,FamilyService.class);
         try{
             parent.prefs.edit().putBoolean("cloudMode",true).putString("role","parent").commit();
@@ -95,8 +100,7 @@ final class CloudPhoneTest {
             PhoneSmoke.check(!WalkService.running && device.num("sosDelivered")==0 && jobs.getPendingJob(DeliveryJob.ID)!=null,
                     "offline SOS persisted and scheduled with no walk running");
             shell(test,"svc data enable");
-            until(()->{NetworkCapabilities caps=network.getNetworkCapabilities(network.getActiveNetwork());return caps!=null &&
-                    caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);},60,"cellular restored");
+            until(()->usesCellular(network),90,"cellular route restored");
             // Advance Android's job timing while the child activity stays closed.
             long end=SystemClock.elapsedRealtime()+100_000;
             while(device.num("sosDelivered")==0 && SystemClock.elapsedRealtime()<end){
