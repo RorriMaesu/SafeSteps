@@ -2,7 +2,7 @@ name: Android family APK
 on:
   workflow_dispatch:
   push:
-    branches: [main, android-family-walks]
+    branches: [main]
     paths: ['android-family/**', '.github/workflows/android-debug-apk.yml']
   pull_request:
     paths: ['android-family/**', '.github/workflows/android-debug-apk.yml']

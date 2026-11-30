@@ -33,6 +33,6 @@ cd android-family
 ./gradlew testDebugUnitTest assembleDebug
 ```
 
-On Windows, use `gradlew.bat`. The signed debug APK is under `android-family/build/outputs/apk/debug/`. For USB development, `npm run android` in `mobile/` builds, installs and opens the Android family app. Keep the same signing key for in-place updates. CI also builds an instrumentation APK and checks the launcher, real Android Keystore pairing, boundary synchronization, SOS acknowledgement, retries and revocation on an emulator.
+On Windows, use `gradlew.bat`. The signed debug APK is under `android-family/build/outputs/apk/debug/`. For USB development, `npm run android` in `mobile/` builds, installs and opens the Android family app. Keep the same signing key for in-place updates. CI builds an instrumentation APK and checks pairing, SOS delivery, retries and revocation. It also runs the parent receiver and the child GPS service, feeds the emulator an inside-to-outside route with the screen off, and checks the reports received by the peer.
 
 The [original design](appPlanFiles/appPlan.md) includes additional product work. This family edition supports one parent receiver and one child. Sidewalk matching adjusts individual corners, and SMS fallback opens the child's messaging app for the child to send. Future work includes automatic SMS escalation, dynamic parent proximity, a web dashboard and account recovery. The earlier [Expo prototype](mobile/) remains available for cross-platform development.

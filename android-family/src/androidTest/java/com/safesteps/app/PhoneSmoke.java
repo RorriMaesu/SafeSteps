@@ -60,7 +60,8 @@ public class PhoneSmoke extends Instrumentation {
                 catch(java.io.IOException expected){}
                 worker.get(8,TimeUnit.SECONDS);
             }
-            result.putString("stream","SAFESTEPS_OK • launcher, TLS pairing, fence, revocation, offline SOS replay");
+            WalkPhoneTest.run(this,isolated("test.walk-peer"));
+            result.putString("stream","SAFESTEPS_OK • launcher, TLS pairing, fence, revocation, SOS replay, parent receiver, screen-off GPS and boundary crossing");
             finish(Activity.RESULT_OK,result);
         }catch(Throwable t){
             result.putString("stream",android.util.Log.getStackTraceString(t));finish(Activity.RESULT_CANCELED,result);
