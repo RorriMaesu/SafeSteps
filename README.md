@@ -1,5 +1,9 @@
 # SafeSteps for Android
 
+**[Download SafeSteps for Android (.apk)](https://raw.githubusercontent.com/RorriMaesu/SafeSteps/main/downloads/SafeSteps-Android.apk)**
+
+Android 8.0 or newer · Version 0.2.0. Open this page on each phone, tap the link, then open the downloaded APK to install it. Choose **Parent phone** on one device and **Child phone** on the other.
+
 SafeSteps connects one parent phone and one child phone. The parent draws a walking boundary. On a walk, the child phone checks GPS locally, speaks up near the red line, and sends its latest position and alerts directly to the parent phone. The parent can see when the last reading arrived and when the connection has gone quiet.
 
 ## Set up the two phones
