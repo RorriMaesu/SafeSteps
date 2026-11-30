@@ -41,27 +41,41 @@ fi
 # Exercise larger text on a narrow display as well as the regular handset layout.
 preview=false
 if [[ "${TRUSTED_REVIEW:-false}" == true ]] && git log -1 --format=%B HEAD^2 | grep -Fq '[screen preview]'; then preview=true; fi
+screens=(welcome pair parent history settings boundary child receipt)
+output=android-family/build/screen-review
+# Keep the same small framebuffer in both passes. Density and font scale determine the layout.
+adb shell wm size 720x1280
 for layout in regular compact; do
   prefix=""
   if [[ "$layout" == compact ]]; then
-    adb shell wm size 720x1280
-    adb shell wm density 360
-    adb shell settings put system font_scale 1.35
+    adb shell 'wm density 360 && settings put system font_scale 1.35'
     prefix="compact-"
   else
-    adb shell wm size 1080x2340
-    adb shell wm density 430
-    adb shell settings put system font_scale 1.0
+    adb shell 'wm density 286 && settings put system font_scale 1.0'
   fi
+  echo "Checking $layout phone layout"
   view_result=$(adb shell am instrument -w -e layoutMode "$layout" com.safesteps.app.test/com.safesteps.app.PhoneSmoke)
   echo "$view_result"
   grep -q SAFESTEPS_LAYOUT_OK <<< "$view_result"
-  for screen in welcome pair parent history settings boundary child receipt; do
+  files=()
+  for screen in "${screens[@]}"; do files+=("${prefix}$screen.png" "${prefix}$screen.jpg"); done
+  echo "Collecting $layout screenshots"
+  archive="$output/$layout.tar"
+  copied=false
+  for attempt in 1 2 3; do
+    if timeout 25 adb wait-for-device && timeout 35 adb exec-out run-as com.safesteps.app tar -cf - -C cache "${files[@]}" > "$archive" &&
+       tar -xf "$archive" -C "$output" "${files[@]}"; then
+      copied=true
+      break
+    fi
+    echo "Retrying $layout screenshot transfer after attempt $attempt"
+    sleep 3
+  done
+  [[ "$copied" == true ]]
+  for screen in "${screens[@]}"; do
     file="${prefix}${screen}"
-    adb exec-out run-as com.safesteps.app cat "cache/$file.png" > "android-family/build/screen-review/$file.png"
-    adb exec-out run-as com.safesteps.app cat "cache/$file.jpg" > "android-family/build/screen-review/$file.jpg"
     if [[ "$preview" == true && ( "$layout" == regular || "$screen" == child || "$screen" == boundary ) ]]; then
-      base64 -w 3000 "android-family/build/screen-review/$file.jpg" | sed "s|^|SS_PHONE_PREVIEW $file |"
+      base64 -w 3000 "$output/$file.jpg" | sed "s|^|SS_PHONE_PREVIEW $file |"
     fi
   done
 done
