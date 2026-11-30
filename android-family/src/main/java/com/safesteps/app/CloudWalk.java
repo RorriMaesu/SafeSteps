@@ -16,22 +16,43 @@ final class CloudWalk {
     }
     static String invite(Family f)throws Exception{
         FirebaseClient api=new FirebaseClient(f);
-        String code=f.str("cloudCode");
-        if(!code.isEmpty()){
-            Object existing=api.data(code,"","GET",null);
-            if(existing instanceof JSONObject && ((JSONObject)existing).has("child"))throw new IOException("A child phone is already paired.");
-        }else{
-            code=f.str("draftCode");
-            if(code.isEmpty()){code=FamilyCode.create();f.prefs.edit().putString("draftCode",code).commit();}
-        }
+        if(!f.str("cloudCode").isEmpty())retireUnusedInvite(f,api);
+        String code=f.str("draftCode");
+        if(code.isEmpty()){code=FamilyCode.create();f.prefs.edit().putString("draftCode",code).commit();}
         String config=settings(f);
-        // PATCH also recovers an invitation whose create response was lost, without overwriting a claim.
-        api.data(code,"","PATCH",Family.json("owner",api.uid(),"opened",stamp(),"settings",FamilyCode.seal(code,"settings",config)));
+        // A draft is private to this phone until this operation commits and returns.
+        try{
+            api.data(code,"","PUT",Family.json("owner",api.uid(),"opened",stamp(),"settings",FamilyCode.seal(code,"settings",config)),"null_etag",null);
+        }catch(FirebaseClient.Changed lostReply){
+            JSONObject room=(JSONObject)api.data(code,"","GET",null);
+            if(room.has("child"))throw new IOException("A child phone is already paired.");
+            // This unshared draft may be days old after an interrupted setup. Restart its ten minutes.
+            api.data(code,"","PATCH",Family.json("opened",stamp(),"settings",FamilyCode.seal(code,"settings",config)));
+        }
         boolean switching=!enabled(f);
         android.content.SharedPreferences.Editor e=f.prefs.edit().putBoolean("cloudMode",true).putString("cloudCode",code)
                 .putString("publishedSettings",config).remove("draftCode");
         if(switching)e.remove("key").remove("ack").remove("contact").remove("fix").remove("zone").remove("remoteActive").remove("invite");
         e.commit();return FamilyCode.display(code);
+    }
+    private static void retireUnusedInvite(Family f,FirebaseClient api)throws Exception{
+        String code=f.str("cloudCode"),match=f.str("retiringTag");
+        if(match.isEmpty()){
+            String[] tag=new String[1];
+            JSONObject room=(JSONObject)api.data(code,"","GET",null,null,tag);
+            if(room.has("child"))throw new IOException("A child phone is already paired.");
+            match=tag[0];f.prefs.edit().putString("retiringTag",match).commit();
+        }
+        try{api.data(code,"","DELETE",null,match,null);}
+        catch(FirebaseClient.Changed changed){
+            // A missing room means an earlier delete succeeded before the phone lost its reply.
+            try{api.data(code,"","DELETE",null,"null_etag",null);}
+            catch(FirebaseClient.Changed stillExists){
+                f.prefs.edit().remove("retiringTag").commit();
+                throw new IOException("The invitation changed. Check the parent screen and try again.");
+            }
+        }
+        f.prefs.edit().remove("cloudCode").remove("retiringTag").remove("publishedSettings").commit();
     }
     static void join(Family f,String input)throws Exception{
         String code=FamilyCode.parse(input);
@@ -44,7 +65,7 @@ final class CloudWalk {
             if(!code.equals(f.str("cloudCode")))f.prefs.edit().remove("fix").remove("zone").remove("pending")
                     .remove("sequence").remove("sosDelivered").remove("contact").commit();
             f.prefs.edit().putString("role","child").putBoolean("cloudMode",true).putString("cloudCode",code)
-                    .putString("key",child).remove("invitation").remove("host").remove("pin").commit();
+                    .putString("key",child).remove("pairingLost").remove("invitation").remove("host").remove("pin").commit();
             apply(f,config,room.optJSONObject("receipt"));
         }
     }
@@ -62,7 +83,7 @@ final class CloudWalk {
         Object receipt=api.data(code,"receipt","GET",null);
         synchronized(Family.LOCK){if(code.equals(f.str("cloudCode")))apply(f,cfg,receipt instanceof JSONObject?(JSONObject)receipt:null);}
     }
-    static void parentSync(Family f,List<String> notices)throws Exception{
+    static void parentSync(Family f,List<Family.Notice> notices)throws Exception{
         String code=f.str("cloudCode");if(code.isEmpty())return;
         FirebaseClient api=new FirebaseClient(f);String current=settings(f);
         if(!current.equals(f.str("publishedSettings"))){
@@ -96,6 +117,6 @@ final class CloudWalk {
         String code=f.str("cloudCode");if(code.isEmpty())code=f.str("draftCode");
         if(!code.isEmpty())new FirebaseClient(f).data(code,"","DELETE",null);
         f.forgetChild();
-        f.prefs.edit().remove("cloudCode").remove("draftCode").remove("publishedSettings").remove("lastReport").remove("lastReceiptSent").commit();
+        f.prefs.edit().remove("cloudCode").remove("draftCode").remove("retiringTag").remove("publishedSettings").remove("lastReport").remove("lastReceiptSent").commit();
     }
 }

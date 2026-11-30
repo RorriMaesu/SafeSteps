@@ -25,13 +25,13 @@ public class PhoneSmoke extends Instrumentation {
             Activity screen=startActivitySync(new Intent(getTargetContext(),MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             check(screen!=null,"launcher");waitForIdleSync();
             if(liveCloud){
-                CloudPhoneTest.run(this,isolated("lte.child"),isolated("lte.other"));
-                result.putString("stream","SAFESTEPS_LTE_OK: cellular transport, live Firebase, encrypted position and boundary, SOS receipt, one-time pairing and revocation");
+                CloudPhoneTest.run(this,screen,isolated("lte.child"),isolated("lte.other"));
+                result.putString("stream","SAFESTEPS_LTE_OK: cellular pairing, fresh invitations, repair, encrypted reports and offline SOS receipt with the child activity closed");
                 finish(Activity.RESULT_OK,result);return;
             }
             Family parent=isolated("test.parent"),child=isolated("test.child");
             parent.prefs.edit().clear().commit();child.prefs.edit().clear().commit();
-            List<String> notices=new ArrayList<>();
+            List<Family.Notice> notices=new ArrayList<>();
             try(SSLServerSocket listener=Link.listen()){
                 Future<?> worker=server.submit(()->{
                     try{
@@ -58,7 +58,7 @@ public class PhoneSmoke extends Instrumentation {
                 child.addEvent("SOS");JSONObject payload=child.outgoing(true);
                 Link.call(invite[1],invite[2],payload); // lost reply
                 child.apply(Link.call(invite[1],invite[2],payload));
-                check(notices.equals(Collections.singletonList("SOS")),"duplicate or lost SOS");
+                check(notices.size()==1 && "SOS".equals(notices.get(0).kind),"duplicate or lost SOS");
                 check(Family.array(child.str("pending")).length()==0 && child.num("sosDelivered")>0,"durable receipt");
                 check(isolated("test.parent").flag("remoteActive"),"parent persisted latest walk");
                 parent.forgetChild();

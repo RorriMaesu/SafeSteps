@@ -21,7 +21,7 @@ public final class FamilyService extends Service {
         public void run() {
             if(CloudWalk.enabled(family) && !family.str("cloudCode").isEmpty() && polling.compareAndSet(false,true)){
                 ChildLink.network.execute(()->{
-                    List<String> notices=new ArrayList<>();
+                    List<Family.Notice> notices=new ArrayList<>();
                     try{
                         if(!closing){CloudWalk.parentSync(family,notices);family.prefs.edit().remove("hostError").apply();}
                     }catch(Exception e){family.prefs.edit().putString("hostError","Receiver waiting for an internet connection or Firebase.").apply();}
@@ -60,15 +60,23 @@ public final class FamilyService extends Service {
     private void handle(Socket connection) {
         try(Socket socket=connection) {
             socket.setSoTimeout(6000);
-            JSONObject request=Link.read(socket); List<String> notices=new ArrayList<>();
+            JSONObject request=Link.read(socket); List<Family.Notice> notices=new ArrayList<>();
             if(CloudWalk.enabled(family)){Link.write(socket,Family.json("error","Use your parent's mobile-data invitation."));return;}
             JSONObject response=family.receive(request,notices);
             notifyEvents(notices);
             Link.write(socket,response);
         } catch(Exception ignored) { /* Interrupted calls can retry with the same sequence numbers. */ }
     }
-    private void notifyEvents(List<String> notices){
-        for(String n:notices)Alerts.show(this,n.equals("SOS")?"SafeSteps • Help requested":"SafeSteps • Walk update",Alerts.event(n));
+    private void notifyEvents(List<Family.Notice> notices){
+        Family.Notice help=null,walk=null;
+        int updates=0;
+        for(Family.Notice notice:notices){
+            if("SOS".equals(notice.kind))help=notice;
+            else{walk=notice;updates++;}
+        }
+        if(help!=null)Alerts.received(this,"sos","SafeSteps • Help requested",help);
+        if(walk!=null && (updates>1 || walk.kind.matches("NEAR|OUTSIDE|STOP")))
+            Alerts.received(this,"walk","SafeSteps • Walk update",walk);
     }
     public int onStartCommand(Intent i,int flags,int id){ return START_NOT_STICKY; }
     public IBinder onBind(Intent i){return null;}

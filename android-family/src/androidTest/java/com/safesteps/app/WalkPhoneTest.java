@@ -39,8 +39,23 @@ final class WalkPhoneTest {
             String[] invitation=Link.parse(Link.invite(phone,"127.0.0.1"));
             String key=Family.token();peer.prefs.edit().clear().putString("key",key).commit();
             peer.apply(Link.call(invitation[1],invitation[2],Family.json("op","pair","key",key,"invite",invitation[3])));
-            peer.addEvent("SOS");peer.apply(Link.call(invitation[1],invitation[2],peer.outgoing(false)));
-            PhoneSmoke.check(phone.num("ack")==1 && peer.num("sosDelivered")>0,"parent service delivered SOS");
+            peer.addEvent("SOS");peer.addEvent("OUTSIDE");peer.addEvent("STOP");
+            JSONObject delayed=peer.outgoing(false);
+            long originalTime=System.currentTimeMillis()-3_600_000;
+            for(int i=0;i<3;i++)delayed.getJSONArray("events").getJSONObject(i).put("time",originalTime+i);
+            peer.apply(Link.call(invitation[1],invitation[2],delayed));
+            PhoneSmoke.check(phone.num("ack")==3 && peer.num("sosDelivered")>0,"parent service delivered SOS");
+            android.app.NotificationManager notifications=c.getSystemService(android.app.NotificationManager.class);
+            until(()->{
+                boolean help=false,stop=false;
+                for(android.service.notification.StatusBarNotification row:notifications.getActiveNotifications()){
+                    android.app.Notification n=row.getNotification();
+                    String body=n.extras.getString(android.app.Notification.EXTRA_TEXT,"");
+                    if("sos".equals(row.getTag()))help=n.when==originalTime && body.contains("Delayed report") && body.contains("help");
+                    if("walk".equals(row.getTag()))stop=body.contains("Walk ended") && n.when==originalTime+2;
+                }
+                return help && stop;
+            },6000,"delayed SOS and final walk update both visible with original event times");
             test.runOnMainSync(()->c.stopService(receiver));until(()->!FamilyService.running,5000,"receiver stopped");test.waitForIdleSync();
 
             // Swap roles; a loopback peer now receives the child service's real network check-ins.

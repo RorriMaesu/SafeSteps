@@ -42,8 +42,9 @@ final class Boundary {
         return cross(bx,by,cx,cy)*cross(bx,by,dx,dy)<=0 &&
                 cross(dx-cx,dy-cy,-cx,-cy)*cross(dx-cx,dy-cy,bx-cx,by-cy)<=0;
     }
+    static boolean reliableAccuracy(double meters) { return meters>0 && meters<=35; }
     static Zone classify(Point fix, double accuracy, List<Point> polygon) {
-        if (polygon.size() < 3 || !Double.isFinite(accuracy) || accuracy <= 0 || accuracy > 35) return Zone.WAITING;
+        if (polygon.size() < 3 || !reliableAccuracy(accuracy)) return Zone.WAITING;
         boolean inside = false;
         double distance = Double.MAX_VALUE;
         for (int i=0, j=polygon.size()-1; i<polygon.size(); j=i++) {

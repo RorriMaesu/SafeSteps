@@ -15,17 +15,28 @@ final class FirebaseClient {
 
     static final class Denied extends IOException { Denied(){super("This invitation has expired, was already claimed, or was revoked.");} }
     private static Object request(String url,String method,String data,boolean form)throws Exception{
+        return request(url,method,data,form,null,null);
+    }
+    static final class Changed extends IOException {}
+    private static Object request(String url,String method,String data,boolean form,String match,String[] tag)throws Exception{
         HttpURLConnection con=(HttpURLConnection)new URL(url).openConnection();
         try{
             con.setConnectTimeout(8000);con.setReadTimeout(10000);con.setUseCaches(false);con.setInstanceFollowRedirects(false);
             con.setRequestMethod(method);
+            if(match!=null)con.setRequestProperty("If-Match",match);
+            if(tag!=null)con.setRequestProperty("X-Firebase-ETag","true");
             if(data!=null){
                 con.setDoOutput(true);con.setRequestProperty("Content-Type",form?"application/x-www-form-urlencoded":"application/json; charset=utf-8");
                 try(OutputStream out=con.getOutputStream()){out.write(data.getBytes(StandardCharsets.UTF_8));}
             }
             int status=con.getResponseCode();
-            if(status==401||status==403)throw new Denied();
+            if(status==412)throw new Changed();
+            if((status==401||status==403) && url.startsWith(DB))throw new Denied();
             if(status<200||status>299)throw new IOException("Firebase returned HTTP "+status+". Try again.");
+            if(tag!=null){
+                tag[0]=con.getHeaderField("ETag");
+                if(tag[0]==null || tag[0].isEmpty())throw new IOException("Missing invitation version.");
+            }
             if(status==204)return JSONObject.NULL;
             try(InputStream in=con.getInputStream();ByteArrayOutputStream bytes=new ByteArrayOutputStream()){
                 byte[] buffer=new byte[4096];int n;
@@ -51,11 +62,14 @@ final class FirebaseClient {
     }
     String uid()throws Exception{signIn(false);return f.str("fbUid");}
     Object data(String code,String path,String method,Object payload)throws Exception{
+        return data(code,path,method,payload,null,null);
+    }
+    Object data(String code,String path,String method,Object payload,String match,String[] tag)throws Exception{
         signIn(false);String url=DB+FamilyCode.room(code)+(path.isEmpty()?"":"/"+path)+".json?auth=";
         String body=payload==null?null:JSONObject.wrap(payload).toString();
         if(payload instanceof String)body=JSONObject.quote((String)payload);
-        try{return request(url+f.str("fbId"),method,body,false);}
-        catch(Denied denied){signIn(true);return request(url+f.str("fbId"),method,body,false);}
+        try{return request(url+f.str("fbId"),method,body,false,match,tag);}
+        catch(Denied denied){signIn(true);return request(url+f.str("fbId"),method,body,false,match,tag);}
     }
     void deleteIdentity()throws Exception{
         signIn(false);request(AUTH+"delete?key="+API_KEY,"POST",Family.json("idToken",f.str("fbId")).toString(),false);

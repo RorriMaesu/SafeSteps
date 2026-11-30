@@ -15,7 +15,7 @@ final class CloudPhoneTest {
         while(!predicate.getAsBoolean() && SystemClock.elapsedRealtime()<end)Thread.sleep(200);
         PhoneSmoke.check(predicate.getAsBoolean(),description);
     }
-    static void run(Instrumentation test,Family child,Family other)throws Exception{
+    static void run(Instrumentation test,android.app.Activity screen,Family child,Family other)throws Exception{
         Context ctx=test.getTargetContext(); Family parent=new Family(ctx);
         PhoneSmoke.check(parent.str("role").isEmpty(),"Use a clean emulator profile.");
         ConnectivityManager network=ctx.getSystemService(ConnectivityManager.class);
@@ -27,6 +27,9 @@ final class CloudPhoneTest {
             parent.saveFence(Arrays.asList(new Boundary.Point(.01,.01),new Boundary.Point(.012,.01),
                     new Boundary.Point(.012,.012),new Boundary.Point(.01,.012)));
             String invitation=CloudWalk.invite(parent);
+            String replacement=CloudWalk.invite(parent);
+            PhoneSmoke.check(!invitation.equals(replacement),"requesting again gives a fresh invitation");
+            invitation=replacement;
             CloudWalk.join(child,invitation);CloudWalk.join(child,invitation);
             PhoneSmoke.check(child.fence().size()==4,"downloaded encrypted boundary");
             try{CloudWalk.join(other,invitation);throw new AssertionError("an invite accepted two children");}catch(FirebaseClient.Denied expected){}
@@ -43,14 +46,56 @@ final class CloudPhoneTest {
             test.runOnMainSync(()->ctx.stopService(receiver));until(()->!FamilyService.running,5,"stop receiver");
             ChildLink.network.submit(()->{}).get(30,java.util.concurrent.TimeUnit.SECONDS);
             CloudWalk.revoke(parent);
-            try{CloudWalk.childSync(child,true);throw new AssertionError("revoked child can upload");}catch(FirebaseClient.Denied expected){}
+            child.addEvent("SOS");
+            ChildLink.sync(child);ChildLink.network.submit(()->{}).get(40,java.util.concurrent.TimeUnit.SECONDS);
+            PhoneSmoke.check(child.flag("pairingLost") && Family.array(child.str("pending")).length()==1,
+                    "revoked pairing identified while undelivered SOS stays visible");
+            String fresh=CloudWalk.invite(parent);
+            CloudWalk.join(child,fresh);
+            PhoneSmoke.check(!child.flag("pairingLost") && child.fence().size()==4 && Family.array(child.str("pending")).length()==0,
+                    "new invitation restores family access and excludes old reports");
+            CloudWalk.revoke(parent);
+            // The default app preferences must belong to the child for Android to run its real delivery job.
+            test.runOnMainSync(screen::finish);test.waitForIdleSync();
+            backgroundDelivery(test,parent,other,network);
         }finally{
             ctx.stopService(receiver);
-            try{if(!parent.str("cloudCode").isEmpty() || !parent.str("draftCode").isEmpty())CloudWalk.revoke(parent);}
+            try{for(Family owner:Arrays.asList(parent,other))
+                if(!"child".equals(owner.str("role")) && (!owner.str("cloudCode").isEmpty() || !owner.str("draftCode").isEmpty()))CloudWalk.revoke(owner);}
             finally{for(Family f:Arrays.asList(child,other,parent)){
                 if(!f.str("fbUid").isEmpty())new FirebaseClient(f).deleteIdentity();
                 f.prefs.edit().clear().commit();
             }}
         }
+    }
+    private static void shell(Instrumentation test,String command)throws Exception{
+        try(java.io.InputStream in=new android.os.ParcelFileDescriptor.AutoCloseInputStream(test.getUiAutomation().executeShellCommand(command))){
+            byte[] buffer=new byte[1024];while(in.read(buffer)!=-1){}
+        }
+    }
+    private static void backgroundDelivery(Instrumentation test,Family device,Family parent,ConnectivityManager network)throws Exception{
+        Context ctx=test.getTargetContext();
+        parent.prefs.edit().putString("role","parent").commit();
+        CloudWalk.join(device,CloudWalk.invite(parent));
+        android.app.job.JobScheduler jobs=ctx.getSystemService(android.app.job.JobScheduler.class);
+        try{
+            shell(test,"svc data disable");
+            until(()->network.getActiveNetwork()==null,30,"cellular disconnected with Wi-Fi off");
+            ChildLink.record(ctx,device,"SOS");ChildLink.record(ctx,device,"STOP");
+            PhoneSmoke.check(!WalkService.running && device.num("sosDelivered")==0 && jobs.getPendingJob(DeliveryJob.ID)!=null,
+                    "offline SOS persisted and scheduled with no walk running");
+            shell(test,"svc data enable");
+            until(()->{NetworkCapabilities caps=network.getNetworkCapabilities(network.getActiveNetwork());return caps!=null &&
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);},60,"cellular restored");
+            // Advance Android's job timing while the child activity stays closed.
+            long end=SystemClock.elapsedRealtime()+100_000;
+            while(device.num("sosDelivered")==0 && SystemClock.elapsedRealtime()<end){
+                shell(test,"cmd jobscheduler run -f com.safesteps.app "+DeliveryJob.ID);
+                Thread.sleep(2500);
+                CloudWalk.parentSync(parent,new ArrayList<>());
+            }
+            PhoneSmoke.check(device.num("sosDelivered")>0 && Family.array(device.str("pending")).length()==0 &&
+                    Family.array(parent.str("history")).length()==2 && !parent.flag("remoteActive"),"background SOS and end-walk receipt over restored cellular");
+        }finally{shell(test,"svc data enable");jobs.cancel(DeliveryJob.ID);}
     }
 }

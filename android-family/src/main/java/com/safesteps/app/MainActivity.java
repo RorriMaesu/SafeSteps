@@ -125,15 +125,19 @@ public final class MainActivity extends Activity {
     private void startReceiver(){notifications(()->{startForegroundService(new Intent(this,FamilyService.class));ui.postDelayed(this::refresh,500);});}
     private void child(){
         board("child","My walk");
+        DeliveryJob.ensure(this,f);
         action=button(page,"Start walk",GREEN,()->{
             if(WalkService.running)confirm("End this walk?","Live location sharing and spoken guidance will stop.","End walk",()->{
                 stopService(new Intent(this,WalkService.class));ui.postDelayed(this::refresh,300);
             });else beginWalk();
         });
-        button(page,"SOS • Ask for help",RED,()->confirm("Ask your parent for help?","Your paired parent will get an alert when your phones can connect.","Send SOS",()->{
-            if(!f.addEvent("SOS")){message("Could not queue this alert. Call your parent directly.");return;}
-            ChildLink.sync(f);refresh();message("SOS queued. Check the delivery status below the map. Call your parent directly if you need help now.");
-        }));
+        button(page,"SOS • Ask for help",RED,()->{
+            if(f.flag("pairingLost")){message("SOS cannot reach your parent through this pairing. Call or text your parent directly.");return;}
+            confirm("Ask your parent for help?","Your paired parent phone can receive the request when both phones can connect.","Send SOS",()->{
+                if(!ChildLink.record(this,f,"SOS")){message("Could not queue this alert. Call your parent directly.");return;}
+                ChildLink.sync(f);refresh();message("SOS queued. Check the delivery status below the map. Call your parent directly if you need help now.");
+            });
+        });
         contacts=row();button(contacts,"Call parent",0,()->contact(false));button(contacts,"Text parent",0,()->contact(true));
         button(page,"Connection settings",0,this::settings);refresh();
     }
@@ -180,7 +184,7 @@ public final class MainActivity extends Activity {
         boolean active=parent?f.flag("remoteActive"):WalkService.running;
         boolean linked=contact>0 && now-contact>=0 && now-contact<=Family.STALE_MS;
         JSONObject fix=Family.object(f.str("fix"));long time=fix.optLong("time");
-        boolean current=active && now-time>=-5000 && now-time<45000 && (!parent || (linked && FamilyService.running));
+        boolean current=active && Boundary.reliableAccuracy(fix.optDouble("accuracy")) && now-time>=-5000 && now-time<45000 && (!parent || (linked && FamilyService.running));
         String shape=f.str("fence");if(!shape.equals(lastShape)){map.setShape(f.fence());lastShape=shape;}
         if(fix.has("lat"))map.mark(point(fix),!current);
         String headline;
@@ -201,7 +205,7 @@ public final class MainActivity extends Activity {
             if(contacts!=null)contacts.setVisibility(f.str("callback").isEmpty()?View.GONE:View.VISIBLE);
             JSONArray q=Family.array(f.str("pending"));int sos=0;
             for(int i=0;i<q.length();i++)if("SOS".equals(q.optJSONObject(i).optString("kind")))sos++;
-            if(sos>0)line+="\nSOS awaiting delivery ("+sos+")";
+            if(sos>0)line+="\n"+(f.flag("pairingLost")?"SOS undelivered. Call or text your parent.":"SOS awaiting delivery ("+sos+")");
             else if(f.num("sosDelivered")>0)line+="\nSOS received by parent phone "+when(f.num("sosDelivered"));
         }
         if(f.flag("muted"))line+="\nBoundary alerts muted by parent";
@@ -279,7 +283,7 @@ public final class MainActivity extends Activity {
                 runOnUiThread(()->{pairing=false;if(isDestroyed())return;
                     parent();
                     new AlertDialog.Builder(this).setTitle("Child phone invitation")
-                        .setMessage(code+"\n\nEnter this code on the child phone or share it privately. It accepts one child and expires in 10 minutes.")
+                        .setMessage(code+"\n\nEnter this code on the child phone or share it privately. It accepts one child and expires in 10 minutes. Requesting another code replaces this one.")
                         .setNegativeButton("Done",null).setNeutralButton("Copy code",(d,w)->{
                             android.content.ClipData clip=android.content.ClipData.newPlainText("SafeSteps pairing code",code);
                             if(Build.VERSION.SDK_INT>=33){
@@ -299,6 +303,7 @@ public final class MainActivity extends Activity {
     private String cloudError(Exception e){
         if(e instanceof FirebaseClient.Denied)return e.getMessage();
         if(e instanceof java.io.IOException && "A child phone is already paired.".equals(e.getMessage()))return e.getMessage();
+        if(e instanceof java.io.IOException && "The invitation changed. Check the parent screen and try again.".equals(e.getMessage()))return e.getMessage();
         return "Could not reach Firebase. Check mobile data or Wi-Fi and try again.";
     }
     private void unlink(boolean reset){
@@ -318,13 +323,17 @@ public final class MainActivity extends Activity {
     private void settings(){
         boolean parent=f.str("role").equals("parent");layout("settings");title("SafeSteps / Family","Connection settings");
         boolean cloud=CloudWalk.enabled(f);
-        text(page,parent?(f.str("key").isEmpty()?"No child paired":"One child phone paired"):(cloud?"Paired over mobile data or Wi-Fi":"Paired to "+f.str("host")),20,INK,true);gap(8);
+        text(page,parent?(f.str("key").isEmpty()?"No child paired":"One child phone paired"):(f.flag("pairingLost")?"Family pairing needs attention":cloud?"Paired over mobile data or Wi-Fi":"Paired to "+f.str("host")),20,INK,true);gap(8);
         text(page,cloud?"Both phones use their own internet connection. Leave the parent receiver on for alerts. Local GPS guidance continues if the child temporarily loses service.":
                 "This phone uses an older direct connection. Switch both phones to mobile data using a new invitation from the parent.",16,MUTED,false);
         if(!cloud && !f.str("key").isEmpty())button(page,"Switch to mobile data",GREEN,()->{
             if(parent)invite();
             else if(WalkService.running)message("End the current walk before changing the pairing.");
             else confirm("Pair over mobile data?","Use the new code from your parent. A successful pairing clears this phone's old queued reports. Send any pending SOS first.","Enter code",this::join);
+        });
+        if(!parent && cloud && f.flag("pairingLost"))button(page,"Enter new family code",GREEN,()->{
+            if(WalkService.running){message("End the walk before changing the pairing.");return;}
+            confirm("Pair with a new code?","A successful pairing clears undelivered reports for the old pairing, including SOS requests. Call or text your parent about any outstanding request.","Enter code",this::join);
         });
         gap(10);
         if(parent){
