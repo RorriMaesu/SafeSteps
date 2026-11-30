@@ -23,6 +23,7 @@ final class WalkMap extends View {
     private final ScaleGestureDetector pinch;
     private double lat,lon, zoom=16;
     private boolean positioned,scaled;
+    private int dragged=-1;
     private final float density;
     private final boolean edit;
     private List<Boundary.Point> shape;
@@ -37,11 +38,15 @@ final class WalkMap extends View {
         gesture=new GestureDetector(context,new GestureDetector.SimpleOnGestureListener(){
             public boolean onDown(MotionEvent e){return true;}
             public boolean onScroll(MotionEvent down,MotionEvent event,float dx,float dy){
-                if(!scaled && positioned) move(dx,dy); return true;
+                if(!scaled && positioned){
+                    if(dragged>=0){shape.set(dragged,at(event.getX(),event.getY()));invalidate();}
+                    else move(dx,dy);
+                }
+                return true;
             }
             public boolean onSingleTapUp(MotionEvent e){
                 performClick();
-                if(edit && !scaled && positioned && shape.size()<80){shape.add(at(e.getX(),e.getY())); invalidate(); onChange.run();}
+                if(edit && dragged<0 && !scaled && positioned && shape.size()<80){shape.add(at(e.getX(),e.getY())); invalidate(); onChange.run();}
                 return true;
             }
         });
@@ -54,7 +59,10 @@ final class WalkMap extends View {
     }
     public boolean performClick(){super.performClick();return true;}
     public boolean onTouchEvent(MotionEvent e){
-        if(e.getActionMasked()==MotionEvent.ACTION_DOWN){scaled=false;getParent().requestDisallowInterceptTouchEvent(true);}
+        if(e.getActionMasked()==MotionEvent.ACTION_DOWN){
+            scaled=false;dragged=-1;getParent().requestDisallowInterceptTouchEvent(true);
+            if(edit)for(int i=0;i<shape.size();i++)if(Math.hypot(sx(shape.get(i))-e.getX(),sy(shape.get(i))-e.getY())<=14*density){dragged=i;break;}
+        }
         pinch.onTouchEvent(e); gesture.onTouchEvent(e);
         if(e.getActionMasked()==MotionEvent.ACTION_UP || e.getActionMasked()==MotionEvent.ACTION_CANCEL)
             getParent().requestDisallowInterceptTouchEvent(false);

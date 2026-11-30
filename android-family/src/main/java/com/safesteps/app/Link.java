@@ -16,17 +16,17 @@ import javax.security.auth.x500.X500Principal;
 
 final class Link {
     static final int PORT=41873;
-    private static final String ALIAS="safesteps-family-host";
+    private static final String ALIAS="safesteps-family-host-ec";
     static synchronized KeyStore hostKeys() throws Exception {
         KeyStore store=KeyStore.getInstance("AndroidKeyStore"); store.load(null);
         if (!store.containsAlias(ALIAS)) {
             Calendar until=Calendar.getInstance(); until.add(Calendar.YEAR,15);
             KeyGenParameterSpec spec=new KeyGenParameterSpec.Builder(ALIAS,KeyProperties.PURPOSE_SIGN|KeyProperties.PURPOSE_VERIFY)
-                    .setKeySize(2048).setDigests(KeyProperties.DIGEST_NONE,KeyProperties.DIGEST_SHA256,KeyProperties.DIGEST_SHA384,KeyProperties.DIGEST_SHA512)
-                    .setSignaturePaddings(KeyProperties.SIGNATURE_PADDING_RSA_PKCS1,KeyProperties.SIGNATURE_PADDING_RSA_PSS)
+                    .setAlgorithmParameterSpec(new java.security.spec.ECGenParameterSpec("secp256r1"))
+                    .setDigests(KeyProperties.DIGEST_NONE,KeyProperties.DIGEST_SHA256,KeyProperties.DIGEST_SHA384,KeyProperties.DIGEST_SHA512)
                     .setCertificateSubject(new X500Principal("CN=SafeSteps family phone"))
                     .setCertificateSerialNumber(new BigInteger(120,new SecureRandom())).setCertificateNotAfter(until.getTime()).build();
-            KeyPairGenerator gen=KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_RSA,"AndroidKeyStore");
+            KeyPairGenerator gen=KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC,"AndroidKeyStore");
             gen.initialize(spec); gen.generateKeyPair(); store.load(null);
         }
         return store;
@@ -39,8 +39,8 @@ final class Link {
         PrivateKey key=(PrivateKey)store.getKey(ALIAS,null);
         X509Certificate cert=(X509Certificate)store.getCertificate(ALIAS);
         X509KeyManager manager=new X509KeyManager() {
-            public String chooseServerAlias(String t,Principal[] p,Socket s){return "RSA".equalsIgnoreCase(t)?ALIAS:null;}
-            public String[] getServerAliases(String t,Principal[] p){return "RSA".equalsIgnoreCase(t)?new String[]{ALIAS}:null;}
+            public String chooseServerAlias(String t,Principal[] p,Socket s){return "EC".equalsIgnoreCase(t)?ALIAS:null;}
+            public String[] getServerAliases(String t,Principal[] p){return "EC".equalsIgnoreCase(t)?new String[]{ALIAS}:null;}
             public X509Certificate[] getCertificateChain(String a){return new X509Certificate[]{cert};}
             public PrivateKey getPrivateKey(String a){return key;}
             public String chooseClientAlias(String[] t,Principal[] p,Socket s){return null;}
@@ -49,6 +49,7 @@ final class Link {
         SSLContext tls=SSLContext.getInstance("TLS"); tls.init(new KeyManager[]{manager},null,null);
         SSLServerSocket socket=(SSLServerSocket)tls.getServerSocketFactory().createServerSocket();
         socket.setEnabledProtocols(new String[]{"TLSv1.2"}); socket.setReuseAddress(true);
+        socket.setEnabledCipherSuites(new String[]{"TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256"});
         socket.bind(new InetSocketAddress(PORT),8); return socket;
     }
     static boolean validHost(String host) {

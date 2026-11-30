@@ -22,6 +22,7 @@ public final class MainActivity extends Activity {
     private final Handler ui=new Handler(Looper.getMainLooper());
     private Family f;
     private LinearLayout page;
+    private LinearLayout contacts;
     private TextView status,detail,connection;
     private Button action;
     private WalkMap map;
@@ -47,7 +48,7 @@ public final class MainActivity extends Activity {
     private int dp(float x){return Math.round(x*getResources().getDisplayMetrics().density);}
     private GradientDrawable bg(int color,int radius){GradientDrawable s=new GradientDrawable();s.setColor(color);s.setCornerRadius(dp(radius));return s;}
     private void layout(String name){
-        cancelLocation();screen=name;map=null;status=detail=connection=null;action=null;lastShape="";
+        cancelLocation();screen=name;map=null;contacts=null;status=detail=connection=null;action=null;lastShape="";
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setBackgroundColor(PAPER);
         scroll.setOnApplyWindowInsetsListener((v,insets)->{
             v.setPadding(insets.getSystemWindowInsetLeft(),insets.getSystemWindowInsetTop(),insets.getSystemWindowInsetRight(),insets.getSystemWindowInsetBottom());return insets;
@@ -133,7 +134,16 @@ public final class MainActivity extends Activity {
             if(!f.addEvent("SOS")){message("Could not queue this alert. Call your parent directly.");return;}
             ChildLink.sync(f);refresh();message("SOS queued. Check the delivery status below the map. Call your parent directly if you need help now.");
         }));
+        contacts=row();button(contacts,"Call parent",0,()->contact(false));button(contacts,"Text parent",0,()->contact(true));
         button(page,"Connection settings",0,this::settings);refresh();
+    }
+    private void contact(boolean sms){
+        String phone=f.str("callback");
+        if(phone.isEmpty()){message("Your parent can add a contact number in Family settings.");return;}
+        Intent i=new Intent(sms?Intent.ACTION_SENDTO:Intent.ACTION_DIAL,
+                android.net.Uri.fromParts(sms?"smsto":"tel",phone,null));
+        if(sms)i.putExtra("sms_body","I need help. Please call me.");
+        try{startActivity(i);}catch(ActivityNotFoundException e){message("No phone or messaging app is available on this device.");}
     }
     private void beginWalk(){
         if(f.fence().size()<3){message("Your parent needs to save a boundary first. Connect to the receiver to get it.");ChildLink.sync(f);return;}
@@ -187,6 +197,7 @@ public final class MainActivity extends Activity {
         if(parent && !f.str("hostError").isEmpty())line=f.str("hostError");
         if(!parent || !f.str("key").isEmpty())line+="\nLast contact "+when(contact);
         if(child){
+            if(contacts!=null)contacts.setVisibility(f.str("callback").isEmpty()?View.GONE:View.VISIBLE);
             JSONArray q=Family.array(f.str("pending"));int sos=0;
             for(int i=0;i<q.length();i++)if("SOS".equals(q.optJSONObject(i).optString("kind")))sos++;
             if(sos>0)line+="\nSOS awaiting delivery ("+sos+")";
@@ -198,13 +209,31 @@ public final class MainActivity extends Activity {
     }
     private void editor(){
         layout("editor");title("SafeSteps / Parent phone","Walking boundary");
-        text(page,"Tap corners in order. Drag the map to pan and pinch to zoom. The red line closes the walking area.",16,MUTED,false);gap(8);
+        text(page,"Tap corners in order. Drag a corner to adjust it or drag the map to pan. The red line closes the walking area.",16,MUTED,false);gap(8);
         map=new WalkMap(this,f.fence(),true);page.addView(map,-1,dp(320));
         LinearLayout r=row();button(r,"My location",0,()->precise(this::locate));button(r,"Coordinates",0,this::coords);
         LinearLayout z=row();button(z,"Zoom in",0,()->map.zoomBy(1));button(z,"Zoom out",0,()->map.zoomBy(-1));
         TextView count=text(page,"",15,MUTED,false);map.onChange=()->count.setText(map.vertices().size()+" corners");map.onChange.run();
         LinearLayout edits=row();button(edits,"Undo corner",0,()->map.undo());
         button(edits,"Redraw",0,()->confirm("Redraw the boundary?","Your saved area stays active until you save the new one.","Redraw",()->{map.setShape(new ArrayList<>());map.onChange.run();}));
+        Button snap=button(page,"Snap corners to sidewalks",0,()->{});
+        snap.setOnClickListener(v->{
+            WalkMap draftMap=map;List<Boundary.Point> draft=map.vertices();
+            if(!Boundary.valid(draft)){message("Draw a complete boundary before checking for sidewalks.");return;}
+            confirm("Look up mapped sidewalks?","This sends the area around your drawn boundary to the OpenStreetMap Overpass service. Corners within 12 meters of a mapped sidewalk can be adjusted.","Look up",()->{
+                snap.setEnabled(false);snap.setText("Looking for sidewalks…");
+                new Thread(()->{
+                    try{Sidewalks.Match match=Sidewalks.find(draft);
+                        runOnUiThread(()->{
+                            if(isDestroyed() || map!=draftMap)return;snap.setEnabled(true);snap.setText("Snap corners to sidewalks");
+                            if(!map.vertices().equals(draft)){message("The draft changed during lookup. Check sidewalks again.");return;}
+                            if(match.matched==0 || !Boundary.valid(match.points)){message("No usable sidewalk match. Your drawn boundary is unchanged.");return;}
+                            confirm("Adjust "+match.matched+" of "+draft.size()+" corners?","Review the red line before saving. Each edge still runs straight between its corners.","Apply",()->{draftMap.setShape(match.points);draftMap.onChange.run();});
+                        });
+                    }catch(Exception e){runOnUiThread(()->{if(!isDestroyed() && map==draftMap){snap.setEnabled(true);snap.setText("Snap corners to sidewalks");message("Sidewalk lookup unavailable. You can still adjust and save the boundary by hand.");}});}
+                },"sidewalk-lookup").start();
+            });
+        });
         button(page,"Save boundary",GREEN,()->{
             if(!Boundary.valid(map.vertices())){message("Use at least three distinct corners, draw them in order without crossing lines, and cover at least 100 square meters.");return;}
             f.saveFence(map.vertices());parent();
@@ -255,6 +284,13 @@ public final class MainActivity extends Activity {
         text(page,"Home Wi-Fi works for a local trial. For walks on mobile data, connect both devices to the same Tailscale network and use the parent phone’s Tailscale IP. Start the parent receiver before leaving.",16,MUTED,false);
         gap(10);
         if(parent){
+            button(page,"Parent contact number",0,()->{
+                EditText phone=new EditText(this);phone.setInputType(InputType.TYPE_CLASS_PHONE);phone.setSingleLine();phone.setText(f.str("callback"));
+                new AlertDialog.Builder(this).setTitle("Call or text fallback").setMessage("The child can open the dialer or send a text to this number even when the SafeSteps receiver is unreachable.").setView(phone).setNegativeButton("Cancel",null)
+                        .setPositiveButton("Save",(d,w)->{String number=phone.getText().toString().replaceAll("[ ()-]","");
+                            if(!number.isEmpty() && !number.matches("[+]?[0-9]{7,15}")){message("Enter a phone number with 7–15 digits.");return;}
+                            f.prefs.edit().putString("callback",number).apply();settings();}).show();
+            });
             button(page,f.flag("muted")?"Resume boundary alerts":"Mute boundary alerts",0,()->{f.prefs.edit().putBoolean("muted",!f.flag("muted")).apply();settings();});
             if(f.str("key").isEmpty())button(page,"Invite child phone",GREEN,this::invite);
             else button(page,"Unpair child and clear history",0,()->confirm("Unpair this child?","This revokes access and clears the last position and walk history on this phone.","Unpair",()->{f.forgetChild();parent();}));

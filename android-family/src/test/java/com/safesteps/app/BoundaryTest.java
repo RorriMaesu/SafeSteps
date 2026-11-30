@@ -40,4 +40,11 @@ public class BoundaryTest {
                 new Boundary.Point(.002,-179.999),new Boundary.Point(.002,179.999));
         assertTrue(Boundary.valid(area));assertEquals(Boundary.Zone.INSIDE,Boundary.classify(new Boundary.Point(.001,180),3,area));
     }
+    @Test public void snapsNearbyCornersToSidewalkSegmentsOnly(){
+        List<Boundary.Point> draft=square();
+        Sidewalks.Match m=Sidewalks.match(draft,Collections.singletonList(Arrays.asList(p(-25,5),p(125,5))));
+        assertEquals(2,m.matched);assertEquals(p(0,5).lat,m.points.get(0).lat,1e-8);
+        assertSame(draft.get(2),m.points.get(2));assertTrue(Boundary.valid(m.points));
+        assertEquals(0,Sidewalks.match(draft,Collections.emptyList()).matched);
+    }
 }

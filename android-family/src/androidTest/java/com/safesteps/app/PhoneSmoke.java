@@ -33,9 +33,9 @@ public class PhoneSmoke extends Instrumentation {
                         for(int i=0;i<7;i++){
                             try(Socket socket=listener.accept()){
                                 socket.setSoTimeout(6000);Link.write(socket,parent.receive(Link.read(socket),notices));
-                            }catch(java.io.IOException badHandshake){ /* expected pin rejection or peer disconnect */ }
+                            }catch(java.io.IOException badHandshake){android.util.Log.i("SafeStepsTest","Peer handshake "+i,badHandshake);}
                         }
-                    }catch(Exception e){throw new RuntimeException(e);}
+                    }catch(Throwable e){android.util.Log.e("SafeStepsTest","Receiver failed",e);throw new RuntimeException(e);}
                 });
                 List<Boundary.Point> fence=Arrays.asList(new Boundary.Point(42,-122),new Boundary.Point(42.002,-122),
                         new Boundary.Point(42.002,-122.002),new Boundary.Point(42,-122.002));

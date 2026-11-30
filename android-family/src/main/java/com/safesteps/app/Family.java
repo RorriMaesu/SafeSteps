@@ -60,7 +60,7 @@ final class Family {
     }
     void saveFence(List<Boundary.Point> points) {
         if (!Boundary.valid(points)) throw new IllegalArgumentException("Draw a simple boundary with at least three distinct corners.");
-        synchronized (LOCK) { prefs.edit().putString("fence",coordinates(points).toString()).putLong("revision",num("revision")+1).commit(); }
+        synchronized (LOCK) { prefs.edit().putString("fence",coordinates(points).toString()).putLong("revision",num("revision")+1).putString("zone","WAITING").commit(); }
     }
     boolean addEvent(String kind) {
         synchronized (LOCK) {
@@ -94,7 +94,8 @@ final class Family {
             }
             boolean changed=num("revision")!=response.getLong("revision");
             SharedPreferences.Editor e=prefs.edit().putString("pending",keep.toString()).putLong("contact",System.currentTimeMillis())
-                    .putBoolean("muted",response.getBoolean("muted")).putString("fence",response.getJSONArray("fence").toString())
+                    .putBoolean("muted",response.getBoolean("muted")).putString("callback",response.optString("callback"))
+                    .putString("fence",response.getJSONArray("fence").toString())
                     .putLong("revision",response.getLong("revision")).putString("error","");
             if(changed) e.putString("zone","WAITING");
             if(deliveredSOS) e.putLong("sosDelivered",System.currentTimeMillis());
@@ -134,7 +135,7 @@ final class Family {
                         .putBoolean("remoteActive",msg.getBoolean("active")).putLong("contact",now)
                         .putBoolean("offlineAlert",false).commit();
             }
-            return json("ack",ack,"fence",array(str("fence")),"revision",num("revision"),"muted",flag("muted"));
+            return json("ack",ack,"fence",array(str("fence")),"revision",num("revision"),"muted",flag("muted"),"callback",str("callback"));
         }
     }
     void forgetChild() {
