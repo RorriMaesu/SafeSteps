@@ -19,6 +19,7 @@ public final class WalkService extends Service implements LocationListener {
     private Boundary.Tracker tracker=new Boundary.Tracker();
     private Boundary.Zone announced=Boundary.Zone.WAITING;
     private boolean previouslyMuted;
+    private final java.util.Set<Integer> reminded=new java.util.HashSet<>();
     private final Handler timer=new Handler(Looper.getMainLooper());
     private final Runnable tick=new Runnable(){
         public void run() {
@@ -52,8 +53,8 @@ public final class WalkService extends Service implements LocationListener {
         if(lastFixTime>0 && at-lastFixTime>45000) resetReading();
         lastFixTime=at;
         long revision=family.num("revision");
-        if(revision!=version){resetReading(); announced=Boundary.Zone.WAITING; version=revision;}
-        boolean muted=family.flag("muted");
+        if(revision!=version){resetReading();reminded.clear();announced=Boundary.Zone.WAITING;version=revision;}
+        boolean muted=family.muted();
         if(previouslyMuted && !muted) announced=Boundary.Zone.WAITING;
         previouslyMuted=muted;
         List<Boundary.Point> shape=family.fence();
@@ -73,6 +74,21 @@ public final class WalkService extends Service implements LocationListener {
                 }
             }
             announced=zone; ChildLink.sync(family);
+        }
+        if((zone==Boundary.Zone.INSIDE || zone==Boundary.Zone.NEAR) && accuracy>0 && accuracy<=20 && !muted){
+            List<Boundary.Point> points=Family.points(Family.array(family.str("checks")));
+            boolean speak=false;float[] distance=new float[1];
+            for(int i=0;i<points.size();i++){
+                Boundary.Point p=points.get(i);
+                Location.distanceBetween(loc.getLatitude(),loc.getLongitude(),p.lat,p.lon,distance);
+                if(distance[0]>55)reminded.remove(i);
+                if(distance[0]<=25 && reminded.add(i))speak=true;
+            }
+            if(speak){
+                String prompt="Stop and check your surroundings. Your parent marked a reminder here.";
+                Alerts.show(this,"SafeSteps · Check here",prompt);
+                if(canSpeak && voice!=null)voice.speak(prompt,TextToSpeech.QUEUE_ADD,null,"check");
+            }
         }
     }
     public void onProviderDisabled(String p){lastFixTime=0; resetReading(); ChildLink.sync(family);}

@@ -7,11 +7,13 @@ import java.util.Date;
 
 final class Alerts {
     static final String LIVE="walk_status", EVENTS="family_alerts";
+    static final String OPEN_ALERT="com.safesteps.app.OPEN_ALERT";
     static Notification build(Context c,String channel,String title,String body,boolean ongoing) {
         NotificationManager manager=c.getSystemService(NotificationManager.class);
         manager.createNotificationChannel(new NotificationChannel(LIVE,"Walk connection",NotificationManager.IMPORTANCE_LOW));
         manager.createNotificationChannel(new NotificationChannel(EVENTS,"Boundary and help alerts",NotificationManager.IMPORTANCE_HIGH));
         Intent open=new Intent(c,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        if(EVENTS.equals(channel))open.setAction(OPEN_ALERT);
         return new Notification.Builder(c,channel).setSmallIcon(R.drawable.ic_steps).setContentTitle(title)
                 .setContentText(body).setStyle(new Notification.BigTextStyle().bigText(body)).setOngoing(ongoing)
                 .setVisibility(Notification.VISIBILITY_PRIVATE).setAutoCancel(!ongoing)
@@ -30,6 +32,7 @@ final class Alerts {
     }
     static String event(String kind) {
         switch(kind) {
+            case "PRACTICE": return "Practice alert from the child phone.";
             case "SOS": return "Your child asked for help.";
             case "NEAR": return "Near the walking boundary.";
             case "OUTSIDE": return "Outside the walking boundary.";

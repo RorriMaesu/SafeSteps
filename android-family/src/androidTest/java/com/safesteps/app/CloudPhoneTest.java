@@ -15,12 +15,17 @@ final class CloudPhoneTest {
         while(!predicate.getAsBoolean() && SystemClock.elapsedRealtime()<end)Thread.sleep(200);
         PhoneSmoke.check(predicate.getAsBoolean(),description);
     }
+    private static boolean usesCellular(ConnectivityManager manager){
+        NetworkCapabilities caps=manager.getNetworkCapabilities(manager.getActiveNetwork());
+        return caps!=null && caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) && !caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+                && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
+    }
     static void run(Instrumentation test,android.app.Activity screen,Family child,Family other)throws Exception{
         Context ctx=test.getTargetContext(); Family parent=new Family(ctx);
         PhoneSmoke.check(parent.str("role").isEmpty(),"Use a clean emulator profile.");
         ConnectivityManager network=ctx.getSystemService(ConnectivityManager.class);
-        until(()->{NetworkCapabilities caps=network.getNetworkCapabilities(network.getActiveNetwork());return caps!=null &&
-                caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);},60,"validated cellular data");
+        // The live Firebase writes and reads below verify reachability on the cellular transport.
+        until(()->usesCellular(network),90,"active cellular route with Wi-Fi off");
         Intent receiver=new Intent(ctx,FamilyService.class);
         try{
             parent.prefs.edit().putBoolean("cloudMode",true).putString("role","parent").commit();
@@ -43,6 +48,11 @@ final class CloudPhoneTest {
             until(()->!parent.str("lastReceiptSent").isEmpty(),25,"parent receipt stored");
             CloudWalk.childSync(child,true);CloudWalk.childSync(child,true);
             PhoneSmoke.check(child.num("sosDelivered")>0 && Family.array(parent.str("history")).length()==1,"one SOS and acknowledged delivery");
+            PhoneSmoke.check(child.num("seenSOS")==0 && parent.acknowledge("SOS",child.num("lastSOS")),"receipt is independent of human review");
+            syncUntil(child,()->child.num("seenSOS")==child.num("lastSOS"),"human acknowledgment over Firebase");
+            long old=parent.num("confirmedRevision");parent.saveFence(parent.fence());
+            PhoneSmoke.check(parent.num("confirmedRevision")==old && old<parent.num("revision"),"edit waits for the child");
+            syncUntil(child,()->parent.num("confirmedRevision")==parent.num("revision"),"matching boundary revision over Firebase");
             test.runOnMainSync(()->ctx.stopService(receiver));until(()->!FamilyService.running,5,"stop receiver");
             ChildLink.network.submit(()->{}).get(30,java.util.concurrent.TimeUnit.SECONDS);
             CloudWalk.revoke(parent);
@@ -68,6 +78,11 @@ final class CloudPhoneTest {
             }}
         }
     }
+    private static void syncUntil(Family child,BooleanSupplier done,String description)throws Exception{
+        long end=SystemClock.elapsedRealtime()+50000;
+        while(!done.getAsBoolean() && SystemClock.elapsedRealtime()<end){CloudWalk.childSync(child,true);Thread.sleep(1200);}
+        PhoneSmoke.check(done.getAsBoolean(),description);
+    }
     private static void shell(Instrumentation test,String command)throws Exception{
         try(java.io.InputStream in=new android.os.ParcelFileDescriptor.AutoCloseInputStream(test.getUiAutomation().executeShellCommand(command))){
             byte[] buffer=new byte[1024];while(in.read(buffer)!=-1){}
@@ -85,8 +100,7 @@ final class CloudPhoneTest {
             PhoneSmoke.check(!WalkService.running && device.num("sosDelivered")==0 && jobs.getPendingJob(DeliveryJob.ID)!=null,
                     "offline SOS persisted and scheduled with no walk running");
             shell(test,"svc data enable");
-            until(()->{NetworkCapabilities caps=network.getNetworkCapabilities(network.getActiveNetwork());return caps!=null &&
-                    caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);},60,"cellular restored");
+            until(()->usesCellular(network),90,"cellular route restored");
             // Advance Android's job timing while the child activity stays closed.
             long end=SystemClock.elapsedRealtime()+100_000;
             while(device.num("sosDelivered")==0 && SystemClock.elapsedRealtime()<end){

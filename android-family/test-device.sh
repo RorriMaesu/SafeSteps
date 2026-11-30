@@ -30,14 +30,6 @@ result=$(adb shell am instrument -w com.safesteps.app.test/com.safesteps.app.Pho
 echo "$result"
 if ! grep -q SAFESTEPS_OK <<< "$result"; then adb logcat -d -s SafeStepsTest AndroidRuntime Conscrypt; fi
 grep -q SAFESTEPS_OK <<< "$result"
-if [[ "${LIVE_FIREBASE:-false}" == "true" ]] || { [[ "${TRUSTED_REVIEW:-false}" == "true" ]] && git log -1 --format=%B HEAD^2 | grep -Fq '[test Firebase]'; }; then
-  adb shell svc data enable
-  adb shell svc wifi disable
-  cloud=$(adb shell am instrument -w -e liveCloud true com.safesteps.app.test/com.safesteps.app.PhoneSmoke)
-  echo "$cloud"
-  grep -q SAFESTEPS_LTE_OK <<< "$cloud"
-fi
-
 # Exercise larger text on a narrow display as well as the regular handset layout.
 preview=false
 if [[ "${TRUSTED_REVIEW:-false}" == true ]] && git log -1 --format=%B HEAD^2 | grep -Fq '[screen preview]'; then preview=true; fi
@@ -79,3 +71,14 @@ for layout in regular compact; do
     fi
   done
 done
+
+if [[ "${LIVE_FIREBASE:-false}" == "true" ]] || { [[ "${TRUSTED_REVIEW:-false}" == "true" ]] && git log -1 --format=%B HEAD^2 | grep -Fq '[test Firebase]'; }; then
+  adb emu gsm voice home
+  adb emu gsm data home
+  adb shell svc data enable
+  adb shell svc wifi disable
+  cloud=$(adb shell am instrument -w -e liveCloud true com.safesteps.app.test/com.safesteps.app.PhoneSmoke)
+  echo "$cloud"
+  if ! grep -q SAFESTEPS_LTE_OK <<< "$cloud"; then adb shell dumpsys connectivity | head -n 100 || true; fi
+  grep -q SAFESTEPS_LTE_OK <<< "$cloud"
+fi
