@@ -1,0 +1,151 @@
+package com.safesteps.app;
+
+import android.content.Context;
+import android.graphics.*;
+import android.net.http.HttpResponseCache;
+import android.util.LruCache;
+import android.view.*;
+import java.io.*;
+import java.net.*;
+import java.util.*;
+import java.util.concurrent.*;
+
+/** A slippy map. Street tiles are only requested for the visible viewport. */
+final class WalkMap extends View {
+    private static final ExecutorService images=Executors.newFixedThreadPool(3);
+    private static final LruCache<String,Bitmap> cache=new LruCache<String,Bitmap>(8*1024*1024){
+        protected int sizeOf(String key,Bitmap value){return value.getByteCount();}
+    };
+    private final Set<String> loading=new HashSet<>();
+    private final LinkedHashMap<String,Long> failures=new LinkedHashMap<>();
+    private final Paint pen=new Paint(3);
+    private final GestureDetector gesture;
+    private final ScaleGestureDetector pinch;
+    private double lat,lon, zoom=16;
+    private boolean positioned,scaled;
+    private final float density;
+    private final boolean edit;
+    private List<Boundary.Point> shape;
+    private Boundary.Point marker;
+    private boolean stale;
+    Runnable onChange=()->{};
+    WalkMap(Context context,List<Boundary.Point> points,boolean editable) {
+        super(context); density=getResources().getDisplayMetrics().density; shape=new ArrayList<>(points); edit=editable;
+        setContentDescription(edit?"Walking boundary map. Tap to add corners.":"Walking boundary and last reported location");
+        try { if(HttpResponseCache.getInstalled()==null) HttpResponseCache.install(new File(context.getCacheDir(),"street-tiles"),32L*1024*1024); }
+        catch(IOException ignored) { }
+        gesture=new GestureDetector(context,new GestureDetector.SimpleOnGestureListener(){
+            public boolean onDown(MotionEvent e){return true;}
+            public boolean onScroll(MotionEvent down,MotionEvent event,float dx,float dy){
+                if(!scaled && positioned) move(dx,dy); return true;
+            }
+            public boolean onSingleTapUp(MotionEvent e){
+                performClick();
+                if(edit && !scaled && positioned && shape.size()<80){shape.add(at(e.getX(),e.getY())); invalidate(); onChange.run();}
+                return true;
+            }
+        });
+        pinch=new ScaleGestureDetector(context,new ScaleGestureDetector.SimpleOnScaleGestureListener(){
+            public boolean onScale(ScaleGestureDetector d){
+                scaled=true; changeZoom(Math.log(d.getScaleFactor())/Math.log(2),d.getFocusX(),d.getFocusY()); return true;
+            }
+        });
+        if(!points.isEmpty()) post(this::fit);
+    }
+    public boolean performClick(){super.performClick();return true;}
+    public boolean onTouchEvent(MotionEvent e){
+        if(e.getActionMasked()==MotionEvent.ACTION_DOWN){scaled=false;getParent().requestDisallowInterceptTouchEvent(true);}
+        pinch.onTouchEvent(e); gesture.onTouchEvent(e);
+        if(e.getActionMasked()==MotionEvent.ACTION_UP || e.getActionMasked()==MotionEvent.ACTION_CANCEL)
+            getParent().requestDisallowInterceptTouchEvent(false);
+        return true;
+    }
+    List<Boundary.Point> vertices(){return new ArrayList<>(shape);}
+    void undo(){if(!shape.isEmpty()){shape.remove(shape.size()-1); invalidate();onChange.run();}}
+    void setShape(List<Boundary.Point> points){shape=new ArrayList<>(points); if(!positioned && !shape.isEmpty()) fit(); invalidate();}
+    void mark(Boundary.Point p,boolean old){marker=p;stale=old;if(!positioned && p!=null) center(p);invalidate();}
+    void center(Boundary.Point p){lat=Math.max(-85,Math.min(85,p.lat));lon=p.lon;positioned=true;invalidate();}
+    boolean positioned(){return positioned;}
+    private double world(){return 256*density*Math.pow(2,zoom);}
+    private static double x(double lon){return (lon+180)/360;}
+    private static double y(double lat){double s=Math.sin(Math.toRadians(lat));return .5-Math.log((1+s)/(1-s))/(4*Math.PI);}
+    private static double latitude(double y){return Math.toDegrees(Math.atan(Math.sinh(Math.PI*(1-2*y))));}
+    private Boundary.Point at(double sx,double sy){
+        double nx=x(lon)+(sx-getWidth()/2.0)/world(),ny=y(lat)+(sy-getHeight()/2.0)/world();
+        return new Boundary.Point(latitude(Math.max(.001,Math.min(.999,ny))),((nx*360)%360+360)%360-180);
+    }
+    private void move(double dx,double dy){center(at(getWidth()/2.0+dx,getHeight()/2.0+dy));}
+    void zoomBy(int steps){changeZoom(steps,getWidth()/2f,getHeight()/2f);}
+    private void changeZoom(double amount,float focusX,float focusY){
+        if(!positioned)return;
+        Boundary.Point original=at(focusX,focusY);zoom=Math.min(19,Math.max(3,zoom+amount));
+        center(original);move(getWidth()/2.0-focusX,getHeight()/2.0-focusY);
+    }
+    void fit(){
+        if(shape.isEmpty()){if(marker!=null)center(marker);return;}
+        Boundary.Point first=shape.get(0);double minX=0,maxX=0,minY=y(first.lat),maxY=minY;
+        for(Boundary.Point p:shape){double dx=Boundary.delta(p.lon,first.lon)/360;
+            minX=Math.min(minX,dx);maxX=Math.max(maxX,dx);minY=Math.min(minY,y(p.lat));maxY=Math.max(maxY,y(p.lat));}
+        center(new Boundary.Point(latitude((maxY+minY)/2),Boundary.delta(first.lon+(maxX+minX)*180,0)));
+        if(getWidth()>0 && getHeight()>0){
+            double w=(getWidth()*.80)/(Math.max(.000001,maxX-minX)*256*density);
+            double h=(getHeight()*.72)/(Math.max(.000001,maxY-minY)*256*density);
+            zoom=Math.max(3,Math.min(18,Math.log(Math.min(w,h))/Math.log(2)));
+        }
+        invalidate();
+    }
+    private float sx(Boundary.Point p){return (float)(getWidth()/2.0+Boundary.delta(p.lon,lon)/360*world());}
+    private float sy(Boundary.Point p){return (float)(getHeight()/2.0+(y(p.lat)-y(lat))*world());}
+    private void tile(String key){
+        Long failed=failures.get(key);
+        if(loading.size()>=16 || loading.contains(key) || (failed!=null && System.currentTimeMillis()-failed<60000))return;
+        loading.add(key);
+        images.execute(()->{
+            Bitmap bitmap=null;HttpURLConnection c=null;
+            try {
+                c=(HttpURLConnection)new URL("https://tile.openstreetmap.org/"+key+".png").openConnection();
+                c.setRequestProperty("User-Agent","SafeStepsFamily/0.2 (+https://github.com/RorriMaesu/SafeSteps)");
+                c.setConnectTimeout(5000);c.setReadTimeout(6000);
+                if(c.getResponseCode()==200)try(InputStream in=c.getInputStream()){bitmap=BitmapFactory.decodeStream(in);}
+            } catch(IOException ignored){} finally {if(c!=null)c.disconnect();}
+            final boolean ok=bitmap!=null;if(ok)cache.put(key,bitmap);
+            new android.os.Handler(android.os.Looper.getMainLooper()).post(()->{
+                loading.remove(key);if(!ok){failures.put(key,System.currentTimeMillis());if(failures.size()>64) failures.remove(failures.keySet().iterator().next());}
+                if(isAttachedToWindow()) {invalidate();if(!ok)postInvalidateDelayed(61000);}
+            });
+        });
+    }
+    protected void onDraw(Canvas c){
+        super.onDraw(c);c.drawColor(0xffe8efe9);pen.setStyle(Paint.Style.FILL);
+        if(!positioned){caption(c,"Center the map to see this area",8,28);return;}
+        int z=(int)Math.floor(zoom),count=1<<z;double span=world()/count;
+        double left=x(lon)*world()-getWidth()/2.0,top=y(lat)*world()-getHeight()/2.0;
+        int x0=(int)Math.floor(left/span),y0=Math.max(0,(int)Math.floor(top/span));boolean missing=false,any=false;
+        for(int i=x0;i<=(left+getWidth())/span;i++)for(int j=y0;j<count && j<=(top+getHeight())/span;j++){
+            String key=z+"/"+Math.floorMod(i,count)+"/"+j;
+            float l=(float)(i*span-left),t=(float)(j*span-top);
+            Bitmap b=cache.get(key);
+            if(b==null){missing|=failures.containsKey(key);tile(key);}
+            else{pen.setColor(-1);c.drawBitmap(b,null,new RectF(l,t,(float)(l+span+.5),(float)(t+span+.5)),pen);any=true;}
+        }
+        if(!shape.isEmpty()){
+            Path p=new Path();p.moveTo(sx(shape.get(0)),sy(shape.get(0)));
+            for(int i=1;i<shape.size();i++)p.lineTo(sx(shape.get(i)),sy(shape.get(i)));
+            if(shape.size()>=3){p.close();pen.setColor(0x22db5548);c.drawPath(p,pen);}
+            pen.setStyle(Paint.Style.STROKE);pen.setStrokeWidth(3*density);pen.setColor(0xffa83832);c.drawPath(p,pen);
+            pen.setStyle(Paint.Style.FILL);
+            if(edit)for(Boundary.Point v:shape)c.drawCircle(sx(v),sy(v),4*density,pen);
+        }
+        if(marker!=null){
+            pen.setColor(-1);c.drawCircle(sx(marker),sy(marker),9*density,pen);
+            pen.setColor(stale?0xff727d7b:0xff136757);c.drawCircle(sx(marker),sy(marker),6*density,pen);
+        }
+        if(!any) caption(c,missing?"Street map unavailable":"Loading street map…",8,24);
+        caption(c,"© OpenStreetMap contributors",6,getHeight()/density-7);
+    }
+    private void caption(Canvas c,String s,float x,float y){
+        float px=x*density,py=y*density;pen.setTextSize(12*density);pen.setColor(0xe6ffffff);
+        c.drawRect(px-3*density,py-14*density,px+pen.measureText(s)+4*density,py+3*density,pen);
+        pen.setColor(0xff263f37);c.drawText(s,px,py,pen);
+    }
+}

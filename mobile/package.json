@@ -5,7 +5,7 @@
   "main": "index.js",
   "scripts": {
     "start": "expo start -c",
-    "android": "expo run:android",
+    "android": "node scripts/run-family-android.cjs",
     "ios": "expo run:ios",
   "test": "jest",
   "postinstall": "patch-package",

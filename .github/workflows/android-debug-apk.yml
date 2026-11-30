@@ -1,45 +1,40 @@
-name: Android Debug APK (Mobile)
-
+name: Android family APK
 on:
-  workflow_dispatch: {}
+  workflow_dispatch:
   push:
-    branches: [ main, develop ]
-    paths:
-      - 'mobile/**'
-
+    branches: [main, android-family-walks]
+    paths: ['android-family/**', '.github/workflows/android-debug-apk.yml']
+  pull_request:
+    paths: ['android-family/**', '.github/workflows/android-debug-apk.yml']
+permissions:
+  contents: read
 jobs:
-  build-android:
+  build-and-test:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: mobile
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
-
-      - name: Setup Node
-        uses: actions/setup-node@v4
+      - uses: actions/setup-java@v4
         with:
-          node-version: '18'
-
-      - name: Install deps
-        run: npm ci
-
-      - name: Prebuild Android
-        run: npx expo prebuild --platform android --non-interactive
-
-      - name: Setup JDK 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: 'temurin'
+          distribution: temurin
           java-version: '17'
-
-      - name: Build debug APK
-        run: |
-          cd android
-          ./gradlew assembleDebug
-
-      - name: Upload APK artifact
-        uses: actions/upload-artifact@v4
+      - uses: gradle/actions/setup-gradle@v4
         with:
-          name: safesteps-debug-apk
-          path: mobile/android/app/build/outputs/apk/debug/*.apk
+          gradle-version: '8.9'
+      - run: gradle -p android-family testDebugUnitTest assembleDebug assembleDebugAndroidTest
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SafeSteps-Android
+          path: android-family/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+      - name: Enable emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          script: bash android-family/test-device.sh

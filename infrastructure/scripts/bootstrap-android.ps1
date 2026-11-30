@@ -1,5 +1,5 @@
 param(
-  [string]$ProjectRoot = "$(Split-Path -Parent $PSScriptRoot)\..\mobile",
+  [string]$ProjectRoot = "$(Split-Path -Parent $PSScriptRoot)\..\android-family",
   [switch]$AcceptAll
 )
 $ErrorActionPreference = 'Stop'
@@ -10,7 +10,7 @@ function Warn($m){ Write-Warning $m }
 function Ok($m){ Write-Host $m -ForegroundColor Green }
 
 $ProjectRoot = [IO.Path]::GetFullPath($ProjectRoot)
-$AndroidDir = Join-Path $ProjectRoot 'android'
+$AndroidDir = $ProjectRoot
 $LocalProps = Join-Path $AndroidDir 'local.properties'
 
 Info "ProjectRoot: $ProjectRoot"
@@ -70,7 +70,7 @@ Ok "Android cmdline-tools ready at $CmdlineDir"
 # 3) Install SDK packages and accept licenses (non-interactive)
 $resp = Join-Path $env:TEMP 'sdk-yes.txt'
 Set-Content -Path $resp -Value (('y' + "`r`n") * 200) -Encoding ASCII
-$pkgList = @('platform-tools','platforms;android-34','build-tools;34.0.0')
+$pkgList = @('platform-tools','platforms;android-35','build-tools;34.0.0')
 Info ("Installing SDK packages: {0}" -f ($pkgList -join ', '))
 foreach ($pkg in $pkgList) {
   Start-Process -FilePath $SdkMgrBat -ArgumentList @($pkg, "--sdk_root=$($env:ANDROID_HOME)") -NoNewWindow -Wait -RedirectStandardInput $resp | Out-Null
@@ -79,24 +79,17 @@ Info 'Accepting licenses'
 Start-Process -FilePath $SdkMgrBat -ArgumentList @('--licenses', "--sdk_root=$($env:ANDROID_HOME)") -NoNewWindow -Wait -RedirectStandardInput $resp | Out-Null
 Ok 'SDK packages installed and licenses accepted.'
 
-# 4) Prebuild android if missing
-if (-not (Test-Path $AndroidDir)) {
-  Push-Location $ProjectRoot
-  npx expo prebuild --platform android --non-interactive
-  Pop-Location
-}
-
 # 5) Write local.properties
 ${sdkForward} = ($env:ANDROID_HOME -replace '\\','/')
 "sdk.dir=$sdkForward" | Out-File -FilePath $LocalProps -Encoding ASCII
 Ok "Wrote $LocalProps"
 
 # 6) Build debug APK
-Push-Location (Join-Path $ProjectRoot 'android')
-./gradlew.bat :app:assembleDebug
+Push-Location $AndroidDir
+./gradlew.bat assembleDebug
 $code = $LASTEXITCODE
 Pop-Location
 if ($code -ne 0) {
   throw "Gradle build failed with exit code $code"
 }
-Ok 'Build complete. APK is under mobile/android/app/build/outputs/apk/debug/'
+Ok 'Build complete. APK is under android-family/build/outputs/apk/debug/'
