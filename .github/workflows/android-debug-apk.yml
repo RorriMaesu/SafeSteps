@@ -48,3 +48,9 @@ jobs:
           arch: x86_64
           target: google_apis
           script: bash android-family/test-device.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: SafeSteps-screen-review
+          path: android-family/build/screen-review/*.png
+          if-no-files-found: ignore

@@ -105,10 +105,15 @@ final class Family {
             e.commit();
         }
     }
-    JSONObject receive(JSONObject msg, List<String> notices) throws JSONException {
+    static final class Notice {
+        final String kind;
+        final long time;
+        Notice(String kind,long time){this.kind=kind;this.time=time;}
+    }
+    JSONObject receive(JSONObject msg, List<Notice> notices) throws JSONException {
         return receive(msg,notices,System.currentTimeMillis());
     }
-    JSONObject receive(JSONObject msg, List<String> notices,long contactTime) throws JSONException {
+    JSONObject receive(JSONObject msg, List<Notice> notices,long contactTime) throws JSONException {
         synchronized (LOCK) {
             long now=System.currentTimeMillis();
             String supplied=msg.optString("key");
@@ -129,9 +134,10 @@ final class Family {
                     long seq=event.getLong("seq");
                     String kind=event.getString("kind");
                     if(seq<=ack || !kind.matches("START|STOP|NEAR|OUTSIDE|INSIDE|SOS")) continue;
-                    history.put(json("kind",kind,"time",Math.min(now,event.getLong("time"))));
+                    long eventTime=Math.min(now,event.getLong("time"));
+                    history.put(json("kind",kind,"time",eventTime));
                     ack=seq;
-                    if(kind.matches("SOS|NEAR|OUTSIDE|STOP")) notices.add(kind);
+                    notices.add(new Notice(kind,eventTime));
                 }
                 while(history.length()>100) history.remove(0);
                 String zone=msg.optString("zone","WAITING");

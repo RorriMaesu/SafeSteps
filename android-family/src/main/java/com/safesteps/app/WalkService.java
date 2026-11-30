@@ -38,7 +38,7 @@ public final class WalkService extends Service implements LocationListener {
             if(!gps.isProviderEnabled(LocationManager.GPS_PROVIDER)) { stopSelf(); return; }
             gps.requestLocationUpdates(LocationManager.GPS_PROVIDER,3000,0,this);
         } catch(RuntimeException e) { stopSelf(); return; }
-        running=true; resetReading(); family.addEvent("START");
+        running=true; resetReading(); ChildLink.record(this,family,"START");
         voice=new TextToSpeech(this,status->canSpeak=status==TextToSpeech.SUCCESS);
         timer.post(tick);
     }
@@ -64,7 +64,7 @@ public final class WalkService extends Service implements LocationListener {
                 (double)accuracy,"time",fixTime).toString()).putString("zone",zone.name()).apply();
         if(zone!=Boundary.Zone.WAITING && zone!=announced) {
             if(!muted) {
-                family.addEvent(zone.name());
+                ChildLink.record(this,family,zone.name());
                 if(zone!=Boundary.Zone.INSIDE) {
                     String guidance=zone==Boundary.Zone.NEAR?"You are close to your walking boundary. Check your map.":
                             "You are outside your walking boundary. Stop somewhere safe and contact your parent.";
@@ -84,7 +84,7 @@ public final class WalkService extends Service implements LocationListener {
         if(gps!=null) gps.removeUpdates(this);
         if(voice!=null) voice.shutdown();
         timer.removeCallbacks(tick);
-        if(running) {running=false; resetReading(); family.addEvent("STOP");
+        if(running) {running=false; resetReading(); ChildLink.record(this,family,"STOP");
             ChildLink.network.execute(()->ChildLink.sync(family));}
         super.onDestroy();
     }

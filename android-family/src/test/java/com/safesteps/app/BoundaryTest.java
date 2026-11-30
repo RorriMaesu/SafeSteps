@@ -18,6 +18,11 @@ public class BoundaryTest {
         assertEquals(Boundary.Zone.WAITING,Boundary.classify(p(1,1),3,Collections.emptyList()));
         for(double accuracy:new double[]{0,36,Double.NaN}) assertEquals(Boundary.Zone.WAITING,Boundary.classify(p(50,50),accuracy,square()));
     }
+    @Test public void mapAndBoundaryShareTheGpsAccuracyLimit(){
+        assertTrue(Boundary.reliableAccuracy(35));
+        for(double accuracy:new double[]{0,-1,35.01,500,Double.NaN,Double.POSITIVE_INFINITY})
+            assertFalse(Boundary.reliableAccuracy(accuracy));
+    }
     @Test public void needsConsecutiveFixesAndDoesNotReportStaleInside(){
         Boundary.Tracker t=new Boundary.Tracker();
         assertEquals(Boundary.Zone.WAITING,t.accept(Boundary.Zone.INSIDE));

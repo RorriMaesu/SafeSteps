@@ -2,7 +2,8 @@ package com.safesteps.app;
 
 import android.app.*;
 import android.content.*;
-import android.os.SystemClock;
+import java.text.DateFormat;
+import java.util.Date;
 
 final class Alerts {
     static final String LIVE="walk_status", EVENTS="family_alerts";
@@ -17,7 +18,15 @@ final class Alerts {
                 .setContentIntent(PendingIntent.getActivity(c,1,open,PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT)).build();
     }
     static void show(Context c,String title,String message) {
-        c.getSystemService(NotificationManager.class).notify((int)SystemClock.uptimeMillis(),build(c,EVENTS,title,message,false));
+        c.getSystemService(NotificationManager.class).notify(title,1,build(c,EVENTS,title,message,false));
+    }
+    static void received(Context c,String tag,String title,Family.Notice notice) {
+        String occurred=DateFormat.getDateTimeInstance(DateFormat.SHORT,DateFormat.MEDIUM).format(new Date(notice.time));
+        boolean delayed=System.currentTimeMillis()-notice.time>Family.STALE_MS;
+        String body=(delayed?"Delayed report. ":"")+event(notice.kind)+" Recorded "+occurred+".";
+        Notification alert=build(c,EVENTS,title,body,false);
+        alert.when=notice.time;
+        c.getSystemService(NotificationManager.class).notify(tag,1,alert);
     }
     static String event(String kind) {
         switch(kind) {

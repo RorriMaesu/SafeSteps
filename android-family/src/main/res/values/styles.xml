@@ -1,0 +1,9 @@
+<resources>
+    <style name="SafeStepsTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:colorAccent">#17604B</item>
+        <item name="android:colorPrimaryDark">#F7F7F1</item>
+        <item name="android:navigationBarColor">#F7F7F1</item>
+        <item name="android:windowBackground">#F7F7F1</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+</resources>
