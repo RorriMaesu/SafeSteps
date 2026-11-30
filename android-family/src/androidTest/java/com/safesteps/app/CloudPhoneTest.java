@@ -43,6 +43,11 @@ final class CloudPhoneTest {
             until(()->!parent.str("lastReceiptSent").isEmpty(),25,"parent receipt stored");
             CloudWalk.childSync(child,true);CloudWalk.childSync(child,true);
             PhoneSmoke.check(child.num("sosDelivered")>0 && Family.array(parent.str("history")).length()==1,"one SOS and acknowledged delivery");
+            PhoneSmoke.check(child.num("seenSOS")==0 && parent.acknowledge("SOS",child.num("lastSOS")),"receipt is independent of human review");
+            syncUntil(child,()->child.num("seenSOS")==child.num("lastSOS"),"human acknowledgment over Firebase");
+            long old=parent.num("confirmedRevision");parent.saveFence(parent.fence());
+            PhoneSmoke.check(parent.num("confirmedRevision")==old && old<parent.num("revision"),"edit waits for the child");
+            syncUntil(child,()->parent.num("confirmedRevision")==parent.num("revision"),"matching boundary revision over Firebase");
             test.runOnMainSync(()->ctx.stopService(receiver));until(()->!FamilyService.running,5,"stop receiver");
             ChildLink.network.submit(()->{}).get(30,java.util.concurrent.TimeUnit.SECONDS);
             CloudWalk.revoke(parent);
@@ -67,6 +72,11 @@ final class CloudPhoneTest {
                 f.prefs.edit().clear().commit();
             }}
         }
+    }
+    private static void syncUntil(Family child,BooleanSupplier done,String description)throws Exception{
+        long end=SystemClock.elapsedRealtime()+50000;
+        while(!done.getAsBoolean() && SystemClock.elapsedRealtime()<end){CloudWalk.childSync(child,true);Thread.sleep(1200);}
+        PhoneSmoke.check(done.getAsBoolean(),description);
     }
     private static void shell(Instrumentation test,String command)throws Exception{
         try(java.io.InputStream in=new android.os.ParcelFileDescriptor.AutoCloseInputStream(test.getUiAutomation().executeShellCommand(command))){

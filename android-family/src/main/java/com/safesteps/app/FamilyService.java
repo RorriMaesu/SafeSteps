@@ -72,6 +72,7 @@ public final class FamilyService extends Service {
         int updates=0;
         for(Family.Notice notice:notices){
             if("SOS".equals(notice.kind))help=notice;
+            else if("PRACTICE".equals(notice.kind))Alerts.received(this,"practice","SafeSteps · Practice alert",notice);
             else{walk=notice;updates++;}
         }
         if(help!=null)Alerts.received(this,"sos","SafeSteps • Help requested",help);

@@ -10,8 +10,7 @@ final class CloudWalk {
     private static JSONObject stamp(){return Family.json(".sv","timestamp");}
     private static String settings(Family f){
         synchronized(Family.LOCK){
-            return Family.json("fence",Family.array(f.str("fence")),"revision",f.num("revision"),
-                    "muted",f.flag("muted"),"callback",f.str("callback")).toString();
+            return f.settings().toString();
         }
     }
     static String invite(Family f)throws Exception{
@@ -57,7 +56,8 @@ final class CloudWalk {
         JSONObject config=new JSONObject(FamilyCode.open(code,"settings",room.getString("settings")));
         synchronized(Family.LOCK){
             if(!code.equals(f.str("cloudCode")))f.prefs.edit().remove("fix").remove("zone").remove("pending")
-                    .remove("sequence").remove("sosDelivered").remove("contact").commit();
+                    .remove("sequence").remove("sosDelivered").remove("contact").remove("lastSOS").remove("deliveredSOS")
+                    .remove("lastPractice").remove("deliveredPractice").remove("walkId").remove("seenSOS").remove("seenPractice").commit();
             f.prefs.edit().putString("role","child").putBoolean("cloudMode",true).putString("cloudCode",code)
                     .putString("key",child).remove("pairingLost").remove("invitation").remove("host").remove("pin").commit();
             apply(f,config,room.optJSONObject("receipt"));

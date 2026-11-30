@@ -29,6 +29,9 @@ final class WalkMap extends View {
     private List<Boundary.Point> shape;
     private Boundary.Point marker;
     private boolean stale;
+    private boolean pending,addingCheck;
+    private double accuracy;
+    private List<Boundary.Point> confirmed=Collections.emptyList(),checks=new ArrayList<>();
     Runnable onChange=()->{};
     WalkMap(Context context,List<Boundary.Point> points,boolean editable) {
         super(context); density=getResources().getDisplayMetrics().density; shape=new ArrayList<>(points); edit=editable;
@@ -46,7 +49,11 @@ final class WalkMap extends View {
             }
             public boolean onSingleTapUp(MotionEvent e){
                 performClick();
-                if(edit && dragged<0 && !scaled && positioned && shape.size()<80){shape.add(at(e.getX(),e.getY())); invalidate(); onChange.run();}
+                if(edit && dragged<0 && !scaled && positioned){
+                    List<Boundary.Point> target=addingCheck?checks:shape;
+                    if(target.size()<80)target.add(at(e.getX(),e.getY()));
+                    addingCheck=false;invalidate();onChange.run();
+                }
                 return true;
             }
         });
@@ -64,14 +71,20 @@ final class WalkMap extends View {
     public boolean onTouchEvent(MotionEvent e){
         if(e.getActionMasked()==MotionEvent.ACTION_DOWN){
             scaled=false;dragged=-1;getParent().requestDisallowInterceptTouchEvent(true);
-            if(edit)for(int i=0;i<shape.size();i++)if(Math.hypot(sx(shape.get(i))-e.getX(),sy(shape.get(i))-e.getY())<=14*density){dragged=i;break;}
+            if(edit && !addingCheck)for(int i=0;i<shape.size();i++)if(Math.hypot(sx(shape.get(i))-e.getX(),sy(shape.get(i))-e.getY())<=14*density){dragged=i;break;}
         }
         pinch.onTouchEvent(e); gesture.onTouchEvent(e);
+        if(e.getActionMasked()==MotionEvent.ACTION_UP && dragged>=0)onChange.run();
         if(e.getActionMasked()==MotionEvent.ACTION_UP || e.getActionMasked()==MotionEvent.ACTION_CANCEL)
             getParent().requestDisallowInterceptTouchEvent(false);
         return true;
     }
     List<Boundary.Point> vertices(){return new ArrayList<>(shape);}
+    List<Boundary.Point> checks(){return new ArrayList<>(checks);}
+    void setChecks(List<Boundary.Point> values){checks=new ArrayList<>(values);invalidate();}
+    void addCheckOnTap(){addingCheck=true;}
+    void showConfirmation(boolean waiting,List<Boundary.Point> previous){pending=waiting;confirmed=previous;invalidate();}
+    void accuracy(double meters){accuracy=meters;}
     void undo(){if(!shape.isEmpty()){shape.remove(shape.size()-1); invalidate();onChange.run();}}
     void setShape(List<Boundary.Point> points){shape=new ArrayList<>(points);if(!positioned && !shape.isEmpty() && getWidth()>0 && getHeight()>0)fit(true);invalidate();}
     void mark(Boundary.Point p,boolean old){marker=p;stale=old;if(!positioned && shape.isEmpty() && p!=null)center(p);invalidate();}
@@ -156,17 +169,29 @@ final class WalkMap extends View {
             if(b==null){missing|=failures.containsKey(key);tile(key);}
             else{pen.setColor(-1);c.drawBitmap(b,null,new RectF(l,t,(float)(l+span+.5),(float)(t+span+.5)),pen);any=true;}
         }
+        if(pending && confirmed.size()>=3){
+            Path old=new Path();old.moveTo(sx(confirmed.get(0)),sy(confirmed.get(0)));
+            for(int i=1;i<confirmed.size();i++)old.lineTo(sx(confirmed.get(i)),sy(confirmed.get(i)));
+            old.close();pen.setStyle(Paint.Style.STROKE);pen.setStrokeWidth(4*density);pen.setColor(-1);c.drawPath(old,pen);
+            pen.setStrokeWidth(2.5f*density);pen.setColor(0xff185641);c.drawPath(old,pen);pen.setStyle(Paint.Style.FILL);
+        }
         if(!shape.isEmpty()){
             Path p=new Path();p.moveTo(sx(shape.get(0)),sy(shape.get(0)));
             for(int i=1;i<shape.size();i++)p.lineTo(sx(shape.get(i)),sy(shape.get(i)));
             if(shape.size()>=3){p.close();pen.setColor(0x22db5548);c.drawPath(p,pen);}
+            if(pending)pen.setPathEffect(new DashPathEffect(new float[]{8*density,5*density},0));
             pen.setStyle(Paint.Style.STROKE);pen.setStrokeJoin(Paint.Join.ROUND);pen.setStrokeWidth(5*density);pen.setColor(0xddffffff);c.drawPath(p,pen);
             pen.setStrokeWidth(2.8f*density);pen.setColor(0xffac4237);c.drawPath(p,pen);
-            pen.setStyle(Paint.Style.FILL);
+            pen.setPathEffect(null);pen.setStyle(Paint.Style.FILL);
             if(edit)for(Boundary.Point v:shape){pen.setColor(0xffac4237);c.drawCircle(sx(v),sy(v),5.5f*density,pen);pen.setColor(-1);c.drawCircle(sx(v),sy(v),3*density,pen);}
         }
+        for(Boundary.Point check:checks){pen.setColor(-1);c.drawCircle(sx(check),sy(check),8*density,pen);
+            pen.setColor(0xff915507);c.drawCircle(sx(check),sy(check),6*density,pen);}
         if(marker!=null){
-            if(!stale){pen.setColor(0x392e765e);c.drawCircle(sx(marker),sy(marker),16*density,pen);}
+            if(!stale && accuracy>0 && Double.isFinite(accuracy)){
+                float radius=(float)(accuracy*world()/(40030228*Math.cos(Math.toRadians(marker.lat))));
+                pen.setColor(0x392e765e);c.drawCircle(sx(marker),sy(marker),radius,pen);
+            }
             pen.setColor(-1);c.drawCircle(sx(marker),sy(marker),9*density,pen);
             pen.setColor(stale?0xff727d7b:0xff136757);c.drawCircle(sx(marker),sy(marker),6*density,pen);
         }

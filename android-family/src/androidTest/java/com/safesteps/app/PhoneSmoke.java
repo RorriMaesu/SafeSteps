@@ -72,10 +72,37 @@ public class PhoneSmoke extends Instrumentation {
                 worker.get(8,TimeUnit.SECONDS);
             }
             WalkPhoneTest.run(this,isolated("test.walk-peer"));
+            reviewFlows(isolated("review.parent"),isolated("review.child"));
             result.putString("stream","SAFESTEPS_OK • launcher, TLS pairing, fence, revocation, SOS replay, parent receiver, screen-off GPS and boundary crossing");
             finish(Activity.RESULT_OK,result);
         }catch(Throwable t){
             result.putString("stream",android.util.Log.getStackTraceString(t));finish(Activity.RESULT_CANCELED,result);
         }finally{server.shutdownNow();}
+    }
+    private void reviewFlows(Family parent,Family child)throws Exception{
+        parent.prefs.edit().clear().putString("key","test").putString("role","parent").commit();
+        child.prefs.edit().clear().putString("key","test").putString("role","child").commit();
+        List<Boundary.Point> fence=Arrays.asList(new Boundary.Point(42,-122),new Boundary.Point(42.002,-122),new Boundary.Point(42.002,-122.002));
+        List<Family.Notice> notices=new ArrayList<>();parent.saveFence(fence);
+        child.apply(parent.receive(child.outgoing(false),notices));
+        check(parent.num("confirmedRevision")==0,"sending settings never confirms application");
+        child.addEvent("START");child.apply(parent.receive(child.outgoing(true),notices));check(parent.num("confirmedRevision")==1,"applied revision");
+        parent.saveFence(fence,Arrays.asList(fence.get(0)));parent.mute(true);
+        child.apply(parent.receive(child.outgoing(true),notices));check(parent.num("confirmedRevision")==1 && child.muted(),"pending boundary and walk-scoped mute");
+        child.apply(parent.receive(child.outgoing(true),notices));check(parent.num("confirmedRevision")==2 && Family.array(child.str("checks")).length()==1,"confirmed reminder revision");
+        child.addEvent("PRACTICE");child.addEvent("SOS");JSONObject repeat=child.outgoing(true);
+        child.apply(parent.receive(repeat,notices));child.apply(parent.receive(repeat,notices));
+        long first=child.num("lastSOS"),practice=child.num("lastPractice");
+        check(Family.array(parent.str("requests")).length()==2 && child.num("seenSOS")==0,"distinct requests, deduplicated receipt");
+        child.addEvent("SOS");child.apply(parent.receive(child.outgoing(true),notices));
+        check(!parent.acknowledge("SOS",child.num("lastSOS")) && parent.acknowledge("SOS",first),"acknowledge only the displayed SOS");
+        check(parent.acknowledge("PRACTICE",practice),"practice independently acknowledged");
+        child.apply(parent.receive(child.outgoing(true),notices));check(child.num("seenSOS")==first && child.num("seenSOS")<child.num("lastSOS"),"an old human response cannot cover a new SOS");
+        long next=child.num("lastSOS");check(parent.acknowledge("SOS",next),"current request acknowledged");
+        child.addEvent("STOP");child.addEvent("START");check(!child.muted(),"walk mute expires locally even offline");
+        child.apply(parent.receive(child.outgoing(true),notices));check(child.num("seenSOS")==next,"specific response reaches child");
+        String code=FamilyCode.display(FamilyCode.create());android.graphics.Bitmap qr=InvitationQr.image(code);int[] pixels=new int[qr.getWidth()*qr.getHeight()];
+        qr.getPixels(pixels,0,qr.getWidth(),0,0,qr.getWidth(),qr.getHeight());
+        check(code.equals(InvitationQr.read(new com.google.zxing.RGBLuminanceSource(qr.getWidth(),qr.getHeight(),pixels))),"QR round trip");qr.recycle();
     }
 }

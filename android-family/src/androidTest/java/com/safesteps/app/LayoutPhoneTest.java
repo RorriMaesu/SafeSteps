@@ -78,7 +78,8 @@ final class LayoutPhoneTest {
                     new Boundary.Point(45.5212,-122.6986),new Boundary.Point(45.5191,-122.6979)));
             JSONArray events=new JSONArray().put(Family.json("kind","START","time",now-660000)).put(Family.json("kind","NEAR","time",now-180000))
                     .put(Family.json("kind","INSIDE","time",now-9000));
-            f.prefs.edit().putBoolean("remoteActive",true).putLong("contact",now).putString("zone","INSIDE").putString("history",events.toString())
+            f.prefs.edit().putBoolean("remoteActive",true).putLong("confirmedRevision",f.num("revision")).putString("confirmedFence",f.str("fence"))
+                .putLong("contact",now).putString("zone","INSIDE").putString("history",events.toString())
                 .putString("fix",Family.json("lat",45.5195,"lon",-122.6995,"accuracy",6,"time",now).toString()).commit();
             test.runOnMainSync(()->ctx.startForegroundService(receiver));relaunch();Thread.sleep(3500);visible("History");shot("parent");
             test.runOnMainSync(()->{
@@ -94,7 +95,7 @@ final class LayoutPhoneTest {
             test.runOnMainSync(()->ctx.stopService(receiver));
             f.prefs.edit().putString("role","child").remove("remoteActive").remove("contact").remove("fix").remove("zone").commit();
             relaunch();visible("Start walk");visible("SOS");shot("child");
-            f.addEvent("SOS");Thread.sleep(1900);visible("SOS awaiting delivery (1)");shot("receipt");
+            f.addEvent("SOS");Thread.sleep(1900);visible("SOS waiting to send");visible("Waiting to send · Keep mobile data on");shot("receipt");
         }finally{
             test.runOnMainSync(screen::finish);ctx.stopService(receiver);ctx.getSystemService(JobScheduler.class).cancel(DeliveryJob.ID);f.prefs.edit().clear().commit();
         }
